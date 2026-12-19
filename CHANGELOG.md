@@ -17,6 +17,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `docs/ARCHITECTURE_AND_PIPELINE.md` defining the 6-stage DICOM pipeline, infra, Streamlit views, and AI engineering workflow pipeline.
   - `docs/DICOM_PROFILE_AND_CRYPTO.md` specifying whitelist tags, element-class matrix, HMAC-SHA256 linkage, date shift, UID remapping, and key management.
   - `docs/BENCHMARK_PROTOCOL.md` defining datasets, baselines, ablations, Clopper-Pearson 95% CI metrics, completion criteria, and failure analysis gallery.
+  - `docs/DATASET_CHECKLIST.md` listing datasets, lung masks, disjoint Vietnamese font packs, and baseline/OCR tools to download locally.
   - `docs/DATA_AND_COMPLIANCE.md` covering data statement, licensing, Nghị định 13/2023/NĐ-CP wording, banner text, and limitations.
   - `docs/DECISIONS.md` recording `ADR-001` through `ADR-005`.
   - `docs/BUG_LOG.md` initialized with structured bug-fix and doc-sync ledger template.
@@ -24,7 +25,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `.gitignore` excluding the local multi-project proposal file, secrets, Python artifacts, and raw/output medical imaging data.
 
 ### Changed
-- None yet.
+- Closed the AI engineering workflow feedback loop in `AGENTS.md`, `docs/ARCHITECTURE_AND_PIPELINE.md`, `.agents/workflows/02-implement-feature-tdd.md`, and `.agents/workflows/03-fix-bug-and-sync-docs.md` (`Read-First -> Plan -> Execute (TDD) -> Test & Verify -> [Bug? -> Fix] -> Doc-Sync -> Atomic Commit -> Loop Back`).
+- Added `docs/DATASET_CHECKLIST.md` routing to `AGENTS.md` Read-First Gate, `README.md`, and `docs/CHECKLIST.md`.
 
 ### Fixed
 - None yet.

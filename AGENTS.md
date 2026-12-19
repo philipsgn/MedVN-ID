@@ -16,6 +16,7 @@ Before drafting a plan, editing any file, writing code, or fixing a bug, **read 
    - Pipeline, services, UI, or infra -> `docs/ARCHITECTURE_AND_PIPELINE.md`
    - Tags, whitelist, SR, HMAC, date-shift, UID, keys -> `docs/DICOM_PROFILE_AND_CRYPTO.md`
    - Datasets, baselines, ablations, metrics, CI -> `docs/BENCHMARK_PROTOCOL.md`
+   - Datasets, downloads, masks, fonts, splits -> `docs/DATASET_CHECKLIST.md`
    - Licensing, legal wording, banner, limitations -> `docs/DATA_AND_COMPLIANCE.md`
 4. `docs/DECISIONS.md` (active ADRs) and `docs/BUG_LOG.md` (known/historical bugs)
 
@@ -41,9 +42,9 @@ If a task touches two domains, read both specs. Never guess a DICOM VR limit, cr
 
 ## 3. AI Engineering Pipeline
 
-Every non-trivial change follows this sequence:
+Every non-trivial change runs as a continuous closed loop:
 
-`Read-First Gate` -> `Plan` -> `TDD (Red -> Green -> Refactor)` -> `Verify (Tests + Safety + DICOM Validity)` -> `Doc-Sync` -> `Atomic Commit`
+`Read-First Gate` -> `Plan` -> `Execute (TDD)` -> `Test & Verify` -> `[Bug? -> Repro Test + Fix]` -> `Doc-Sync` -> `Atomic Commit` -> `Loop back to Read-First & Plan Next Cycle`
 
 Use the repository workflows matching your task:
 

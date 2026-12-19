@@ -23,6 +23,7 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 - [x] `docs/ARCHITECTURE_AND_PIPELINE.md` — 6-stage DICOM pipeline, infra, UI, AI workflow pipeline
 - [x] `docs/DICOM_PROFILE_AND_CRYPTO.md` — Whitelist tags, element-class matrix, HMAC/date-shift/UID, keys
 - [x] `docs/BENCHMARK_PROTOCOL.md` — Datasets, baselines, ablations, metrics, 95% CI, failure gallery
+- [x] `docs/DATASET_CHECKLIST.md` — Dataset, font, mask, and baseline tool download checklist
 - [x] `docs/DATA_AND_COMPLIANCE.md` — Data statement, licensing, Nghị định 13/2023/NĐ-CP wording, limitations
 - [x] `docs/DECISIONS.md` — Architecture Decision Records (`ADR-001` to `ADR-005`)
 - [x] `docs/BUG_LOG.md` — Living bug-fix root-cause & doc-sync ledger

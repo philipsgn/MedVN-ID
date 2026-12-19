@@ -58,14 +58,14 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    R["1. Read-First Gate<br/>AGENTS + CHECKLIST + specs"] --> P["2. Plan<br/>workflow 01 -> docs/plans/"]
-    P --> T["3. TDD Feature<br/>workflow 02 (Red-Green-Refactor)"]
-    T --> V["4. Verify<br/>pytest + DICOM valid + PHI check"]
-    B["Bug Found?"] --> F["workflow 03: Repro Test<br/>-> Root Cause -> Fix"]
-    F --> S["Mandatory Doc-Sync<br/>BUG_LOG + CHANGELOG + specs"]
-    V --> S2["Doc-Sync<br/>CHECKLIST + specs + CHANGELOG"]
-    S --> C["Atomic Commit"]
-    S2 --> C
+    R["1. Read-First Gate<br/>AGENTS + CHECKLIST + BUG_LOG + specs"] --> P["2. Plan<br/>workflow 01 -> docs/plans/"]
+    P --> E["3. Execute (TDD)<br/>workflow 02 (Red-Green-Refactor)"]
+    E --> V{"4. Test & Verify<br/>pytest + DICOM valid + PHI check"}
+    V -- "Bug / Fail" --> F["5a. Bug Fix<br/>workflow 03: Repro Test -> Root Cause -> Fix"]
+    F --> S["6. Mandatory Doc-Sync<br/>BUG_LOG + CHECKLIST + specs + CHANGELOG"]
+    V -- "Pass" --> S
+    S --> C["7. Atomic Commit"]
+    C -- "Next Cycle" --> R
 ```
 
-Every rule and workflow file referenced above lives in `.agents/rules/` and `.agents/workflows/` and is indexed in [AGENTS.md](../AGENTS.md).
+Every rule and workflow file referenced above lives in `.agents/rules/` and `.agents/workflows/` and is indexed in [AGENTS.md](../AGENTS.md). When a milestone completes, run `.agents/workflows/04-verify-and-release.md` before tagging or publishing metrics.

@@ -25,6 +25,7 @@ Run this workflow only after completing `.agents/workflows/01-read-and-plan.md`.
 4. **REFACTOR & Re-Verify:**
    - Remove duplication without changing behavior.
    - Run relevant checks: `pytest`, linter/formatter (`ruff` / `mypy` when configured), and DICOM validity checks (`pydicom` re-read / `dciodvfy` when pixel or header serialization changes).
+   - **If verification reveals a bug outside the current unit scope, branch immediately to `.agents/workflows/03-fix-bug-and-sync-docs.md`.**
 5. **Mandatory Doc-Sync** (per `.agents/rules/03-doc-sync-after-changes.md`):
    - Tick completed item(s) in `docs/CHECKLIST.md`.
    - Update impacted spec(s) in `docs/` if behavior, config, or interfaces changed.
@@ -34,3 +35,5 @@ Run this workflow only after completing `.agents/workflows/01-read-and-plan.md`.
 6. **Atomic Commit:**
    - Stage only task-related code, tests, and synced docs.
    - Commit with a conventional message (e.g., `feat(crypto): enforce SH<=16 truncation for AccessionNumber`).
+7. **Loop Back to Next Cycle:**
+   - Re-read updated `docs/CHECKLIST.md` and `docs/BUG_LOG.md`, then return to `.agents/workflows/01-read-and-plan.md` for the next task (or hand off to `.agents/workflows/04-verify-and-release.md` when a milestone is complete).

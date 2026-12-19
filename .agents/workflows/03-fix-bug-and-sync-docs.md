@@ -33,3 +33,5 @@ description: Diagnose and fix a bug with a regression test, root-cause entry in 
    - Verify all edited `.md` files remain `< 8,192` bytes.
 7. **Atomic Commit:**
    - Commit fix + regression test + `docs/BUG_LOG.md` + `CHANGELOG.md` + synced specs together (e.g., `fix(pixel): quarantine frame on 2nd-pass OCR error (BUG-001)`).
+8. **Loop Back to Next Cycle:**
+   - Re-read updated `docs/CHECKLIST.md` and `docs/BUG_LOG.md`, then return to `.agents/workflows/01-read-and-plan.md` to plan the next task (or hand off to `.agents/workflows/04-verify-and-release.md` when a milestone is complete).
