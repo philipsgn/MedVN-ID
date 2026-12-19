@@ -1,66 +1,73 @@
 # Dataset, Mask, Font & Baseline Tool Download Checklist
 
-Check off each asset as you download and place it into the gitignored `data/` folders below. Never commit raw DICOMs, images, or `.parquet` files to Git (`.gitignore` blocks them).
+Verified official names, portals, and licenses for **MedDeID-VN**. Never commit raw DICOMs, images, or `.parquet` files to Git (`.gitignore` blocks `data/`, `*.dcm`, `*.dicom`, `*.parquet`).
 
 ## 1. Local Storage Layout (Gitignored)
 
 ```text
 data/
-  raw/             # Untouched downloaded source archives & DICOM series
-  tuning/          # OCR/regex & profile rule-tuning subset ONLY
+  raw/dicom/       # TCIA & pydicom-data DICOM collections
+  raw/cxr/         # NIH ChestX-ray14 subset & NLM lung mask sets
+  tuning/          # OCR/regex & profile rule-tuning ONLY (disjoint from eval)
   eval/            # Strictly held-out evaluation sets + human ground truth
   synthetic_demo/  # Synthetic / CC0 assets safe for public Streamlit demo
 ```
 
 ---
 
-## 2. Download Checklist
+## 2. Verified Download Checklist
 
-### A. DICOM Metadata, Private Tags & Validation Tools
+### A. Gold-Standard DICOM Metadata, Private Tags & Ultrasound ROI (`data/raw/dicom/`)
 
-| Status | Asset | Source / Tool | License | Role | Demo Safe? |
-| --- | --- | --- | --- | --- | --- |
-| - [ ] | `pydicom` built-in test dataset | Bundled via `pydicom.data` | MIT (per package) | Standard, JPEG/JPEG2000/RLE compressed, multi-frame, overlay, private-tag unit tests & Stage 4 round-trip | Yes |
-| - [ ] | **TCIA** public 2D DICOM series (GE, Siemens, Philips Private Tags) | NBIA Data Retriever / `tcia-utils` (e.g. `MIDRC-RICORD-1c`, `COVID-19-AR` CXR DICOMs) | CC-BY 3.0 / 4.0 (attribution required) | Real vendor Private Tags metadata eval (separate series from tuning fixtures) | Check per collection license |
-| - [ ] | **TCIA** public Ultrasound DICOM series | NBIA Data Retriever / `tcia-utils` (series containing `SequenceOfUltrasoundRegions` `(0018,6011)`) | CC-BY (verify per collection) | Real US ROI extraction & peripheral burn-in pipeline testing | Check per collection license |
-| - [ ] | `dciodvfy` (**dicom3tools**) | Official dicom3tools binary / container package | Free / open-source (check notice) | Stage 4 structural DICOM validation & compliance diff check | Tooling only |
+- [ ] **`Pseudo-PHI-DICOM-Data`** (TCIA / NCI MIDI) — Gold-standard DICOM de-identification benchmark: paired synthetic-PHI-injected DICOMs and TCIA reference de-identified DICOMs with real vendor Private Tags. Filter 2D/DX/CR/US for pixel checks; use full headers for metadata/private-tag tests.
+  - **License:** CC BY 4.0 (attribution required) | **Portal:** https://www.cancerimagingarchive.net/ | **Demo safe:** Check attribution & collection terms
+- [ ] **`COVID-19-AR`** (TCIA) — Chest X-ray (`CR`/`DX`) and CT DICOMs from 105 patients (filter `CR`/`DX` for 2D scope).
+  - **License:** CC BY 4.0 (attribution required) | **Portal:** https://www.cancerimagingarchive.net/ | **Demo safe:** Verify attribution
+- [ ] **`MIDRC-RICORD-1c`** (TCIA) — 998 `DX`/`CR` chest X-ray exams (361 patients) across multiple international sites (diverse vendors & transfer syntaxes).
+  - **License:** **CC BY-NC 4.0** (non-commercial research only — keep out of commercial demos) | **Portal:** https://www.cancerimagingarchive.net/
+- [ ] **`BREAST-LESIONS-USG`** (TCIA — BrEaST Dataset) — Breast ultrasound DICOMs explicitly preserving `SequenceOfUltrasoundRegions` `(0018,6011)`.
+  - **License:** CC BY 4.0 | **Portal:** https://www.cancerimagingarchive.net/
+- [ ] **`B-MODE-AND-CEUS-LIVER`** (TCIA) — Single-frame and multi-frame cine-loop ultrasound DICOMs.
+  - **License:** CC BY 4.0 | **Portal:** https://www.cancerimagingarchive.net/
+- [ ] **`pydicom-data`** (PyPI / `pydicom`) — Official `pydicom` test DICOMs (JPEG/JPEG2000/RLE compressed, multi-frame, overlays, private tags).
+  - **License:** MIT | **Docs:** https://pydicom.org/ | **Demo safe:** Yes
 
-### B. Clean Base Images & Lung Masks (Synthetic Burn-In & Anatomy Safety)
+*(Access TCIA collections via NBIA Data Retriever or `tcia-utils`.)*
 
-| Status | Asset | Source | License | Role | Demo Safe? |
-| --- | --- | --- | --- | --- | --- |
-| - [ ] | **NIH ChestX-ray14** (clean frontal CXR subset) | NIH Clinical Center public release | CC0 | Clean base images to overlay **≥ 1,000 synthetic Vietnamese PHI spans** (`data/eval/`) and build public demo samples (`data/synthetic_demo/`) | **Yes (CC0)** |
-| - [ ] | **Montgomery County & Shenzhen CXR Lung Masks** | NLM / public research segmentation releases | Public research (verify attribution) | Compute **Anatomical False Redaction Rate** & verify zero central lung box overlap on passed cases | Research / eval; verify before demo |
+### B. Clean Base Images & Lung Masks (`data/raw/cxr/`)
+
+- [ ] **`NIH ChestX-ray14`** (NIH Clinical Center) — 112,120 frontal CXRs; download a clean subset to overlay **≥ 1,000 synthetic Vietnamese PHI spans** (`data/eval/`) and build public demo samples (`data/synthetic_demo/`). Does not bundle native lung masks.
+  - **License:** NIH Clinical Center open-access / CC0 (cite NIH) | **Box:** https://nihcc.app.box.com/v/ChestXray-NIHCC (also on Google Cloud Public Datasets) | **Demo safe:** Yes
+- [ ] **`NLM-MontgomeryCXRSet`** (U.S. NLM / NIH) — 138 PA CXRs with **manual left/right lung masks** (`ManualMask/`) for computing **Anatomical False Redaction Rate** (central lung overlap check).
+  - **License:** U.S. Gov Public Domain / Open Research | **Zip:** https://openi.nlm.nih.gov/imgs/collections/NLM-MontgomeryCXRSet.zip | **Index:** https://lhncbc.nlm.nih.gov/LHC-downloads/downloads.html#tuberculosis-image-data-sets
+- [ ] **`NLM Shenzhen CXR Set`** (U.S. NLM / NIH, optional extra PA CXRs) — ~662 PA CXRs from the same NLM index above.
+  - **License:** U.S. Gov Public Domain / Open Research | **Index:** https://lhncbc.nlm.nih.gov/LHC-downloads/downloads.html#tuberculosis-image-data-sets
 
 ### C. Real Burned-In Text Subset (Secondary Eval — Reported Separately)
 
-| Status | Asset | Source | License | Role | Demo Safe? |
-| --- | --- | --- | --- | --- | --- |
-| - [ ] | Curated public real burned-in text 2D images (ultrasound, screenshots, scanned 2D films) | Publicly licensed medical imaging repositories / TCIA screenshots | Verify per file | **Secondary evaluation only** — reported separately from synthetic burn-in metrics; never pooled | Only if license explicitly allows redistribution |
+- [ ] Curated small public subset of real ultrasound, medical screenshots, or scanned 2D films with real burned-in text.
+  - **Rule:** Verify per-file license; report **separately** from synthetic burn-in metrics (never pool); local eval only unless redistribution is explicitly allowed.
 
-### D. Disjoint Vietnamese Fonts & Synthetic PHI Templates
+### D. Disjoint Vietnamese Fonts & 100% Synthetic PHI Corpus
 
-| Status | Asset | Location | Split Rule | Notes |
-| --- | --- | --- | --- | --- |
-| - [ ] | Tuning font pack (e.g. `Arial`, `Roboto`, `DejaVu Sans`) | `data/tuning/fonts/` | **Tuning ONLY** | Vietnamese diacritics support required |
-| - [ ] | Held-out eval font pack (e.g. `Be Vietnam Pro`, `Noto Serif`, monospaced scanner fonts like `Courier`) | `data/eval/fonts/` | **Eval ONLY (disjoint)** | Must NOT overlap with tuning fonts, sizes, contrasts, or positions |
-| - [ ] | 100% synthetic Vietnamese PHI templates | `data/tuning/` & `data/eval/` | Disjoint values | Fake Vietnamese names, DOBs, 12-digit **CCCD** format, 15-char **thẻ BHYT** format, fake hospital names — **zero real patient data** |
+- [ ] Tuning fonts (`data/tuning/fonts/`): e.g., `Arial`, `Roboto`, `DejaVu Sans` (full Vietnamese diacritics). **Tuning ONLY.**
+- [ ] Held-out eval fonts (`data/eval/fonts/`): e.g., `Be Vietnam Pro`, `Noto Serif`, monospaced scanner fonts (`Courier`). **Strictly disjoint** from tuning fonts, sizes, contrasts, and overlay positions.
+- [ ] 100% synthetic Vietnamese PHI templates (`data/tuning/` and `data/eval/`, disjoint values): fake names, DOBs, 12-digit **CCCD**, 15-char **thẻ BHYT**, fake clinic names — **zero real patient data**.
 
-### E. Real Baseline Tools & Offline OCR Weights (CPU Cache)
+### E. Official Validators, Real Baselines & Offline OCR/Codec Packages
 
-| Status | Package / Asset | Source | Purpose |
-| --- | --- | --- | --- |
-| - [ ] | `dicom-anonymizer` | PyPI | Real baseline #3 (record exact version & config) |
-| - [ ] | `deid` (`pydicom`) | PyPI | Real baseline #4 (record exact version & recipe) |
-| - [ ] | `rapidocr-onnxruntime` and/or PaddleOCR Vietnamese weights | PyPI / official model hub | Stage 3 Vietnamese diacritics OCR (cache offline for reproducible CPU benchmarks) |
-| - [ ] | `pylibjpeg` (+ JPEG/JPEG-LS/OpenJPEG plugins) and/or `python-gdcm` | PyPI | Stage 4 compressed & multi-frame DICOM decode/re-encode |
+- [ ] **`dicom3tools` (`dciodvfy`)** by David Clunie — Stage 4 DICOM standard structural validator (`https://www.dclunie.com/dicom3tools.html`).
+- [ ] **`dicom-anonymizer`** (KitwareMedical, PyPI) — Real baseline #3 (`https://github.com/KitwareMedical/dicom-anonymizer`). Record exact version & config.
+- [ ] **`deid`** (`pydicom/deid`, PyPI) — Real baseline #4 (`https://github.com/pydicom/deid`). Record exact version & recipe.
+- [ ] **`rapidocr-onnxruntime`** and/or **PaddleOCR** Vietnamese weights (cached offline for reproducible CPU benchmarks).
+- [ ] **`pylibjpeg`** (+ JPEG/JPEG-LS/OpenJPEG plugins) and/or **`python-gdcm`** for Stage 4 compressed/multi-frame DICOM handling.
 
 ---
 
 ## 3. Hard Leakage & Licensing Guardrails
 
-1. **Zero Tuning-to-Eval Leakage:** Never reuse tuning fonts, font sizes, contrast ranges, or overlay coordinates when generating the held-out **≥ 1,000 synthetic PHI** evaluation set (`docs/BENCHMARK_PROTOCOL.md`).
-2. **Never Pool Real & Synthetic Metrics:** Real burned-in text results are always reported in their own row with Clopper-Pearson 95% CI, sample size, and unit of analysis.
-3. **Restricted Datasets Blocked from Demo:** Never upload or display **CheXpert** or any non-redistributable dataset in the public Streamlit demo or repo outputs.
-4. **Zero Real PHI:** Never download, store, commit, or use real Vietnamese hospital patient records in this repo, tests, or screenshots.
-5. **Attribution:** Record exact dataset version, download date, collection DOI/URL, and license note in your benchmark run log whenever populating `data/raw/`.
+1. **Zero Tuning-to-Eval Leakage:** Never reuse tuning fonts, font sizes, contrast ranges, or coordinates in the held-out **≥ 1,000 synthetic PHI** evaluation set (`docs/BENCHMARK_PROTOCOL.md`).
+2. **Never Pool Real & Synthetic Metrics:** Report real burned-in text results separately with Clopper-Pearson 95% CI, sample size, and unit of analysis.
+3. **Respect Non-Commercial & Restricted Terms:** Keep `MIDRC-RICORD-1c` (**CC BY-NC 4.0**) strictly for non-commercial research; never put **CheXpert** or any non-redistributable dataset into public demos.
+4. **Zero Real PHI:** Never download, store, commit, or screenshot real Vietnamese hospital patient records.
+5. **Attribution:** Log exact collection name, version/DOI, download date, and license whenever populating `data/raw/`.

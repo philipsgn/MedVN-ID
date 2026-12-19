@@ -27,6 +27,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - Closed the AI engineering workflow feedback loop in `AGENTS.md`, `docs/ARCHITECTURE_AND_PIPELINE.md`, `.agents/workflows/02-implement-feature-tdd.md`, and `.agents/workflows/03-fix-bug-and-sync-docs.md` (`Read-First -> Plan -> Execute (TDD) -> Test & Verify -> [Bug? -> Fix] -> Doc-Sync -> Atomic Commit -> Loop Back`).
 - Added `docs/DATASET_CHECKLIST.md` routing to `AGENTS.md` Read-First Gate, `README.md`, and `docs/CHECKLIST.md`.
+- Verified official dataset names, URLs, and licenses in `docs/DATASET_CHECKLIST.md` (`Pseudo-PHI-DICOM-Data`, `COVID-19-AR`, `MIDRC-RICORD-1c` as CC BY-NC 4.0, `BREAST-LESIONS-USG`, `B-MODE-AND-CEUS-LIVER`, `pydicom-data`, `NIH ChestX-ray14`, `NLM-MontgomeryCXRSet`, `dicom3tools`/`dciodvfy`, `KitwareMedical/dicom-anonymizer`, `pydicom/deid`) and converted items to interactive GitHub checkboxes.
 
 ### Fixed
 - None yet.
