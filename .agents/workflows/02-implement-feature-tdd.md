@@ -26,14 +26,17 @@ Run this workflow only after completing `.agents/workflows/01-read-and-plan.md`.
    - Remove duplication without changing behavior.
    - Run relevant checks: `pytest`, linter/formatter (`ruff` / `mypy` when configured), and DICOM validity checks (`pydicom` re-read / `dciodvfy` when pixel or header serialization changes).
    - **If verification reveals a bug outside the current unit scope, branch immediately to `.agents/workflows/03-fix-bug-and-sync-docs.md`.**
-5. **Mandatory Doc-Sync** (per `.agents/rules/03-doc-sync-after-changes.md`):
+5. **Codex Cross-Verification Gate:**
+   - Invoke `.agents/skills/codex-verify/SKILL.md` (`codex review --uncommitted`) and check domain invariants via `dicom-deid-guard` (Stages 1–5) or `meddeid-architecture-review` (API/UI/infra/benchmarks).
+   - Triage every finding against code and specs; for any **Confirmed Defect**, branch to `.agents/workflows/03-fix-bug-and-sync-docs.md` before committing.
+6. **Mandatory Doc-Sync** (per `.agents/rules/03-doc-sync-after-changes.md`):
    - Tick completed item(s) in `docs/CHECKLIST.md`.
    - Update impacted spec(s) in `docs/` if behavior, config, or interfaces changed.
    - Add an ADR in `docs/DECISIONS.md` if a notable design decision was made.
    - Add an entry under `[Unreleased] -> Added/Changed` in `CHANGELOG.md`.
    - Confirm every modified `.md` file remains `< 8,192` bytes.
-6. **Atomic Commit:**
+7. **Atomic Commit:**
    - Stage only task-related code, tests, and synced docs.
    - Commit with a conventional message (e.g., `feat(crypto): enforce SH<=16 truncation for AccessionNumber`).
-7. **Loop Back to Next Cycle:**
+8. **Loop Back to Next Cycle:**
    - Re-read updated `docs/CHECKLIST.md` and `docs/BUG_LOG.md`, then return to `.agents/workflows/01-read-and-plan.md` for the next task (or hand off to `.agents/workflows/04-verify-and-release.md` when a milestone is complete).

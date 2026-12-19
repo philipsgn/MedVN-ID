@@ -49,3 +49,10 @@ Record every non-trivial architectural, safety, or governance decision here. Nev
 - **Context:** Multiple AI agents (Antigravity, OpenAI Codex, Claude Code) will collaborate on MedVN-ID; inconsistent prompt rules risk skipping Read-First checks or doc-sync after bug fixes.
 - **Decision:** Use `AGENTS.md` (no frontmatter) as Single Source of Truth, Antigravity always-on rules in `.agents/rules/`, actionable workflows in `.agents/workflows/`, and a short `CLAUDE.md` redirect. Keep the local multi-project proposal ignored via `.gitignore`.
 - **Consequences:** Uniform Read-First Gate, safety invariants, and mandatory bug-fix doc-sync across tools.
+
+### ADR-006: Independent Verification via Codex CLI & Zero-Bloat Workspace Skills
+- **Date:** 2026-12-19
+- **Status:** Accepted
+- **Context:** Implementing DICOM de-identification and crypto linkage carries high regression risk, while importing bulk 400–3,800-skill libraries bloats agent routing and context. Globally installed `superpowers` and `gravitas` already cover generic TDD, debugging, and verification discipline, and `codex-cli 0.174.0` is available locally.
+- **Decision:** Add 3 focused workspace skills in `.agents/skills/` using the open `SKILL.md` standard shared by Antigravity and Codex (`codex-verify`, `dicom-deid-guard`, `meddeid-architecture-review`). Wire read-only `codex-cli` review (`codex review --uncommitted` and `codex exec -s read-only --ephemeral -C .`) as an independent cross-verification gate before commits, High/Critical bug fixes, and releases.
+- **Consequences:** Adds an independent second-opinion layer alongside `pytest` and `dciodvfy` without context bloat or duplicating `superpowers`/`gravitas`. Does not claim zero defects — findings require agent/human triage, confirmed defects loop through `workflow 03`, and Codex prompts must never contain real PHI or secrets.

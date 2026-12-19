@@ -59,6 +59,7 @@ Detailed stage contracts, UI screens, and AI engineering workflows live in [docs
 | [docs/BUG_LOG.md](docs/BUG_LOG.md) | Living bug root-cause, regression test, and doc-sync ledger |
 | [.agents/rules/](.agents/rules/) | Antigravity always-on rules (Read-First, Safety/Claims, Doc-Sync) |
 | [.agents/workflows/](.agents/workflows/) | Actionable AI workflows (plan, TDD feature, bugfix+docs, verify/release) |
+| [.agents/skills/](.agents/skills/) | Shared Antigravity/Codex skills (`codex-verify`, `dicom-deid-guard`, `meddeid-architecture-review`) |
 
 ## Planned Tech Stack
 

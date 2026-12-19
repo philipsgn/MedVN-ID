@@ -13,6 +13,9 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 - [x] `.agents/workflows/02-implement-feature-tdd.md` — TDD implementation workflow
 - [x] `.agents/workflows/03-fix-bug-and-sync-docs.md` — Bug-fix + regression test + doc-sync workflow
 - [x] `.agents/workflows/04-verify-and-release.md` — Verification, PHI/hype audit, and release workflow
+- [x] `.agents/skills/codex-verify/SKILL.md` — Independent read-only `codex-cli` cross-verification gate
+- [x] `.agents/skills/dicom-deid-guard/SKILL.md` — Stage 1–5 DICOM, crypto, and Vietnamese OCR guardrails
+- [x] `.agents/skills/meddeid-architecture-review/SKILL.md` — Architecture, audit-log, demo, and benchmark claims review
 
 ## B. Core Project Documentation (`< 8 KB` per file)
 
@@ -25,7 +28,7 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 - [x] `docs/BENCHMARK_PROTOCOL.md` — Datasets, baselines, ablations, metrics, 95% CI, failure gallery
 - [x] `docs/DATASET_CHECKLIST.md` — Dataset, font, mask, and baseline tool download checklist
 - [x] `docs/DATA_AND_COMPLIANCE.md` — Data statement, licensing, Nghị định 13/2023/NĐ-CP wording, limitations
-- [x] `docs/DECISIONS.md` — Architecture Decision Records (`ADR-001` to `ADR-005`)
+- [x] `docs/DECISIONS.md` — Architecture Decision Records (`ADR-001` to `ADR-006`)
 - [x] `docs/BUG_LOG.md` — Living bug-fix root-cause & doc-sync ledger
 
 ## C. Implementation & Infrastructure Deliverables (Pending)

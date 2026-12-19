@@ -44,7 +44,7 @@ If a task touches two domains, read both specs. Never guess a DICOM VR limit, cr
 
 Every non-trivial change runs as a continuous closed loop:
 
-`Read-First Gate` -> `Plan` -> `Execute (TDD)` -> `Test & Verify` -> `[Bug? -> Repro Test + Fix]` -> `Doc-Sync` -> `Atomic Commit` -> `Loop back to Read-First & Plan Next Cycle`
+`Read-First Gate` -> `Plan` -> `Execute (TDD)` -> `Test & Verify` -> `Codex Cross-Verify (codex-verify)` -> `[Bug? -> Repro Test + Fix]` -> `Doc-Sync` -> `Atomic Commit` -> `Loop back to Read-First & Plan Next Cycle`
 
 Use the repository workflows matching your task:
 
@@ -81,6 +81,12 @@ Both Antigravity (auto-loaded) and Codex / other agents (manual read via this in
 - `.agents/workflows/02-implement-feature-tdd.md`
 - `.agents/workflows/03-fix-bug-and-sync-docs.md`
 - `.agents/workflows/04-verify-and-release.md`
+
+**Workspace Skills (`.agents/skills/`, shared by Antigravity & Codex):**
+- `.agents/skills/codex-verify/SKILL.md` — read-only `codex-cli` cross-verification gate
+- `.agents/skills/dicom-deid-guard/SKILL.md` — Stage 1–5 DICOM/crypto/OCR safety checklist
+- `.agents/skills/meddeid-architecture-review/SKILL.md` — architecture, audit-log, demo & claims review
+*(Reuse globally installed `superpowers` and `gravitas` skills — do not duplicate.)*
 
 ---
 

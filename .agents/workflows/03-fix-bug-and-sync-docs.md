@@ -25,6 +25,7 @@ description: Diagnose and fix a bug with a regression test, root-cause entry in 
    - Run the regression test and confirm PASS.
    - Run the full relevant test suite (plus DICOM validity check if output bytes/tags changed).
    - Check that no new PHI leaks into logs or audit outputs.
+   - For **High/Critical**, safety, or PHI-related fixes, run a read-only **Codex Cross-Verify** pass via `.agents/skills/codex-verify/SKILL.md` (`codex review --uncommitted`) and resolve confirmed findings before Doc-Sync.
 6. **Mandatory Doc-Sync (Do Not Skip):**
    - Append a new entry to `docs/BUG_LOG.md` with: `BUG-NNN`, date, severity, stage, symptom, root cause, fix summary, regression test path, and docs updated.
    - Add a bullet under `[Unreleased] -> Fixed` in `CHANGELOG.md` referencing `BUG-NNN`.

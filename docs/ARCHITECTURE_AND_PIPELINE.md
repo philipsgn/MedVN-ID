@@ -61,11 +61,13 @@ flowchart LR
     R["1. Read-First Gate<br/>AGENTS + CHECKLIST + BUG_LOG + specs"] --> P["2. Plan<br/>workflow 01 -> docs/plans/"]
     P --> E["3. Execute (TDD)<br/>workflow 02 (Red-Green-Refactor)"]
     E --> V{"4. Test & Verify<br/>pytest + DICOM valid + PHI check"}
-    V -- "Bug / Fail" --> F["5a. Bug Fix<br/>workflow 03: Repro Test -> Root Cause -> Fix"]
+    V -- "Fail" --> F["5a. Bug Fix<br/>workflow 03: Repro Test -> Root Cause -> Fix"]
+    V -- "Pass" --> X{"5. Codex Cross-Verify<br/>codex-verify (read-only)"}
+    X -- "Confirmed Defect" --> F
     F --> S["6. Mandatory Doc-Sync<br/>BUG_LOG + CHECKLIST + specs + CHANGELOG"]
-    V -- "Pass" --> S
+    X -- "Approved" --> S
     S --> C["7. Atomic Commit"]
     C -- "Next Cycle" --> R
 ```
 
-Every rule and workflow file referenced above lives in `.agents/rules/` and `.agents/workflows/` and is indexed in [AGENTS.md](../AGENTS.md). When a milestone completes, run `.agents/workflows/04-verify-and-release.md` before tagging or publishing metrics.
+Every rule, workflow, and workspace skill referenced above lives in `.agents/rules/`, `.agents/workflows/`, and `.agents/skills/` and is indexed in [AGENTS.md](../AGENTS.md). When a milestone completes, run `.agents/workflows/04-verify-and-release.md` before tagging or publishing metrics.

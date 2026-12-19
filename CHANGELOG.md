@@ -11,6 +11,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `CLAUDE.md` pointer to `AGENTS.md`.
   - `.agents/rules/01-read-first-gate.md`, `02-meddeid-safety-and-claims.md`, `03-doc-sync-after-changes.md` (always-on rules).
   - `.agents/workflows/01-read-and-plan.md`, `02-implement-feature-tdd.md`, `03-fix-bug-and-sync-docs.md`, `04-verify-and-release.md`.
+  - `.agents/skills/codex-verify/SKILL.md`, `dicom-deid-guard/SKILL.md`, and `meddeid-architecture-review/SKILL.md` (zero-bloat workspace skills shared by Antigravity & Codex).
 - **Core modular documentation (`< 8 KB` per file):**
   - `README.md` with disclaimer banner, central claim, metrics table, and 6-stage pipeline overview.
   - `docs/CHECKLIST.md` tracking governance, documentation, implementation deliverables, release gates, and cut priority order.
@@ -19,7 +20,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `docs/BENCHMARK_PROTOCOL.md` defining datasets, baselines, ablations, Clopper-Pearson 95% CI metrics, completion criteria, and failure analysis gallery.
   - `docs/DATASET_CHECKLIST.md` listing datasets, lung masks, disjoint Vietnamese font packs, and baseline/OCR tools to download locally.
   - `docs/DATA_AND_COMPLIANCE.md` covering data statement, licensing, Nghị định 13/2023/NĐ-CP wording, banner text, and limitations.
-  - `docs/DECISIONS.md` recording `ADR-001` through `ADR-005`.
+  - `docs/DECISIONS.md` recording `ADR-001` through `ADR-006`.
   - `docs/BUG_LOG.md` initialized with structured bug-fix and doc-sync ledger template.
 - **Repository hygiene:**
   - `.gitignore` excluding the local multi-project proposal file, secrets, Python artifacts, and raw/output medical imaging data.
@@ -28,6 +29,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Closed the AI engineering workflow feedback loop in `AGENTS.md`, `docs/ARCHITECTURE_AND_PIPELINE.md`, `.agents/workflows/02-implement-feature-tdd.md`, and `.agents/workflows/03-fix-bug-and-sync-docs.md` (`Read-First -> Plan -> Execute (TDD) -> Test & Verify -> [Bug? -> Fix] -> Doc-Sync -> Atomic Commit -> Loop Back`).
 - Added `docs/DATASET_CHECKLIST.md` routing to `AGENTS.md` Read-First Gate, `README.md`, and `docs/CHECKLIST.md`.
 - Verified official dataset names, URLs, and licenses in `docs/DATASET_CHECKLIST.md` (`Pseudo-PHI-DICOM-Data`, `COVID-19-AR`, `MIDRC-RICORD-1c` as CC BY-NC 4.0, `BREAST-LESIONS-USG`, `B-MODE-AND-CEUS-LIVER`, `pydicom-data`, `NIH ChestX-ray14`, `NLM-MontgomeryCXRSet`, `dicom3tools`/`dciodvfy`, `KitwareMedical/dicom-anonymizer`, `pydicom/deid`) and converted items to interactive GitHub checkboxes.
+- Wired the read-only Codex CLI Cross-Verification Gate (`codex-cli 0.174.0`) into `AGENTS.md`, `docs/ARCHITECTURE_AND_PIPELINE.md`, and `.agents/workflows/02`–`04`, recorded as `ADR-006`, and synced `README.md` and `docs/CHECKLIST.md`.
 
 ### Fixed
 - None yet.
