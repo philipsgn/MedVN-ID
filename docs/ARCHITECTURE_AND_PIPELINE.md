@@ -1,0 +1,71 @@
+# Architecture and Pipeline Specifications
+
+## 1. MedDeID-VN DICOM Processing Pipeline
+
+```mermaid
+flowchart TD
+    IN["Ingest<br/>CLI Batch | pynetdicom C-STORE | FastAPI (in-memory, 15m TTL)"] --> S1
+    S1["Stage 1: Metadata Whitelist Engine<br/>Drop unknown, Private, 60xx, 50xx, 0088,0200, SQ, free text, SR"] --> S2
+    S2["Stage 2: Crypto Longitudinal Linkage<br/>HMAC-SHA256 IDs, date shift k, 2.25.<dec> UIDs"] --> S3
+    S3["Stage 3: Pixel Burn-In Redaction<br/>US 0018,6011 / CXR ROI -> OCR (VN) + regex -> redact all -> 2nd-pass OCR"] --> S4
+    S4["Stage 4: Re-encode & Structural Validation<br/>pylibjpeg/gdcm transfer syntax + photometric + dciodvfy/re-read"] --> S5
+    S5{"Stage 5: Fail-Closed Gate<br/>Any trigger fired?"}
+    S5 -- "No (Clean)" --> S6["Stage 6: Emit Clean Output<br/>MinIO / C-STORE forward + PHI-free Audit Log (PostgreSQL)"]
+    S5 -- "Yes (Uncertain / Error)" --> Q["Quarantine Queue<br/>Manual Review + PHI-free Audit Log"]
+```
+
+### Stage Contracts
+
+| Stage | Inputs | Responsibilities | Fail-Closed Trigger |
+| --- | --- | --- | --- |
+| **Ingest** | `.dcm`, DICOMDIR, C-STORE stream, HTTP upload | Parse safely; strip source filename/path; enforce 15-min in-memory TTL on web demo | Corrupt/unreadable file or unsupported modality |
+| **1. Metadata Whitelist** | `pydicom.Dataset`, active profile | Keep only whitelisted tags; remove Private Tags, Overlay `60xx`, Curve `50xx`, Icon `0088,0200`, nested sequences, free text, DICOM SR free text, File Meta leaks; set `0012,0062`, `0012,0063` | Unknown/non-whitelisted tag flagged for manual profile decision |
+| **2. Crypto Linkage** | Filtered dataset, `K_project` | Compute `HMAC-SHA256` PatientID/AccessionNumber obeying VR limits; derive patient date shift `k`; remap UIDs (`2.25.<dec>`) consistently | Missing/invalid `K_project` or VR length violation |
+| **3. Pixel Burn-In** | Pixel array, modality, tags | Determine ROI (US via `SequenceOfUltrasoundRegions` `0018,6011`; CXR border or strict full-image). Run RapidOCR/PaddleOCR (Vietnamese diacritics) + regex (Name, DOB, CCCD, BHYT). Safe-mode redacts **all** text in ROI. Re-run **2nd-pass OCR**. Update `0028,0301` | Low OCR confidence, any residual text on 2nd-pass OCR, or OCR/decode exception |
+| **4. Re-encode & Validate** | Modified dataset + pixels | Preserve transfer syntax & photometric interpretation (compressed, multi-frame via `pylibjpeg`/`gdcm`). Re-read output and run `dciodvfy` or equivalent structural check | Re-read failure, frame mismatch, or validation error |
+| **5. Quarantine Gate** | Stage 1–4 status + reason codes | Single fail-closed choke point deciding `CLEAN` vs `QUARANTINE` | Any upstream trigger or missing validation pass |
+| **6. Audit & Emit** | Decision, clean bytes or hold ref | Write **PHI-free** audit record to PostgreSQL (action, tag category, hashed case ID, outcome, reason code, profile version). Emit clean DICOM to MinIO / C-STORE forward or hold in Quarantine Queue | Audit write failure aborts release (fail-closed) |
+
+---
+
+## 2. Deployment & Infrastructure Architecture
+
+```mermaid
+flowchart LR
+    UI["Streamlit Demo<br/>(synthetic only)"] --> API["FastAPI<br/>(in-memory, 15m TTL)"]
+    SC["PACS / Modality"] --> LST["pynetdicom C-STORE<br/>Listener"]
+    CLI["Batch CLI"] --> QRY["Celery + Redis<br/>Job Queue"]
+    API --> CORE["MedDeID-VN Core<br/>(Stages 1-5)"]
+    LST --> CORE
+    QRY --> CORE
+    CORE -- "CLEAN" --> MINIO["MinIO<br/>Clean DICOM Store"]
+    CORE -- "QUARANTINE" --> QQ["Quarantine Queue<br/>Manual Review"]
+    CORE --> PG["PostgreSQL<br/>PHI-Free Audit Log"]
+```
+
+- **Packaging:** One-command `docker-compose.yml` running core API, Streamlit UI, Celery worker, Redis, MinIO, and PostgreSQL.
+- **Public Demo Safety:** Strictly in-memory processing with 15-minute auto-delete TTL; synthetic/redistributable data only.
+
+### Planned Streamlit Views (3 Screens)
+
+1. **Compliance Diff Inspector:** Side-by-side hashed tags and date shift `k`, dropped Private/Overlay list, before/after pixel redaction view, and quarantine status + reason code.
+2. **Benchmark Report:** Recall, leak rate (with Clopper-Pearson 95% CI upper bound), anatomical false redaction, and quarantine rate across baselines & ablations, plus failure-case gallery.
+3. **Quarantine Queue:** Manual review workflow for held synthetic demo cases (approve/reject with reason code, logged PHI-free).
+
+---
+
+## 3. AI Engineering Workflow Pipeline
+
+```mermaid
+flowchart LR
+    R["1. Read-First Gate<br/>AGENTS + CHECKLIST + specs"] --> P["2. Plan<br/>workflow 01 -> docs/plans/"]
+    P --> T["3. TDD Feature<br/>workflow 02 (Red-Green-Refactor)"]
+    T --> V["4. Verify<br/>pytest + DICOM valid + PHI check"]
+    B["Bug Found?"] --> F["workflow 03: Repro Test<br/>-> Root Cause -> Fix"]
+    F --> S["Mandatory Doc-Sync<br/>BUG_LOG + CHANGELOG + specs"]
+    V --> S2["Doc-Sync<br/>CHECKLIST + specs + CHANGELOG"]
+    S --> C["Atomic Commit"]
+    S2 --> C
+```
+
+Every rule and workflow file referenced above lives in `.agents/rules/` and `.agents/workflows/` and is indexed in [AGENTS.md](../AGENTS.md).

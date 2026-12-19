@@ -1,0 +1,73 @@
+# MedDeID-VN
+
+**Multi-layer, fail-closed DICOM de-identification system preserving longitudinal visit linkage for teleradiology consultation and research data sharing.**
+
+> **Disclaimer:** Research and operational-support tooling only. Not a diagnostic medical device and not a certified legal compliance solution. Applies DICOM PS3.15 principles and Safe Harbor concepts; legal review under **Nghị định 13/2023/NĐ-CP** and applicable Vietnamese personal data protection law is required before use on real patient data.
+
+## Status
+
+**Phase:** Documentation, pipeline specification, and AI governance foundation (implementation pending).
+See [docs/CHECKLIST.md](docs/CHECKLIST.md) for current completion state.
+
+## Central Claim
+
+On an evaluation set with independent ground truth, MedDeID-VN reduces PHI exposure relative to a self-implemented DICOM PS3.15 Basic Profile baseline and real open-source tools (`dicom-anonymizer`, `deid`) without corrupting diagnostic image data, and quarantines uncertain cases instead of emitting them.
+
+All reported figures must include **Clopper-Pearson 95% confidence intervals (CI)**, sample size, and unit of analysis. No absolute safety claims are made (see [AGENTS.md](AGENTS.md) and [docs/DATA_AND_COMPLIANCE.md](docs/DATA_AND_COMPLIANCE.md)).
+
+## Target Evaluation Metrics
+
+| Metric | Target / Reporting Rule |
+| --- | --- |
+| Tag-level PHI recall | Reported with Clopper-Pearson 95% CI, per-tag unit |
+| Pixel-level PHI recall | Reported with Clopper-Pearson 95% CI, per-PHI-span unit |
+| Pixel leak rate (95% upper bound) | Target ≤ 0.5% upper bound on ≥ 1,000 synthetic burn-in PHI samples; otherwise report honestly and tighten quarantine |
+| Anatomical False Redaction Rate | Measured vs lung mask; no central lung box on passed cases |
+| Quarantine rate | Reported as the operational cost of fail-closed design |
+| Output file validity | 100% of outputs either valid (`dciodvfy` / structural check) or quarantined |
+| CPU latency & throughput | Cases/min on CPU with documented hardware spec |
+
+## High-Level DICOM Pipeline
+
+```mermaid
+flowchart LR
+    A["Ingest<br/>(CLI / C-STORE / API)"] --> B["Stage 1<br/>Metadata Whitelist"]
+    B --> C["Stage 2<br/>HMAC Linkage & Shift"]
+    C --> D["Stage 3<br/>ROI OCR & Redaction<br/>(+ 2nd-Pass Check)"]
+    D --> E["Stage 4<br/>Re-encode & Validate"]
+    E --> F{"Stage 5<br/>Fail-Closed Gate"}
+    F -- "Pass" --> G["Stage 6<br/>Clean Output + PHI-Free Audit Log"]
+    F -- "Uncertain / Error" --> Q["Quarantine Queue<br/>(Manual Review)"]
+```
+
+Detailed stage contracts, UI screens, and AI engineering workflows live in [docs/ARCHITECTURE_AND_PIPELINE.md](docs/ARCHITECTURE_AND_PIPELINE.md).
+
+## Documentation Map
+
+| File | Purpose |
+| --- | --- |
+| [AGENTS.md](AGENTS.md) | Single Source of Truth for AI agents (Read-First Gate, invariants, doc-sync) |
+| [CLAUDE.md](CLAUDE.md) | Pointer redirecting Claude Code to `AGENTS.md` |
+| [CHANGELOG.md](CHANGELOG.md) | Keep-a-Changelog history of releases, features, and fixes |
+| [docs/CHECKLIST.md](docs/CHECKLIST.md) | Master checklist of governance, docs, code, release gates, and cut order |
+| [docs/ARCHITECTURE_AND_PIPELINE.md](docs/ARCHITECTURE_AND_PIPELINE.md) | 6-stage DICOM pipeline, infra, Streamlit views, and AI workflow pipeline |
+| [docs/DICOM_PROFILE_AND_CRYPTO.md](docs/DICOM_PROFILE_AND_CRYPTO.md) | Whitelist tags, element-class matrix, HMAC/date-shift/UID specs, key mgmt |
+| [docs/BENCHMARK_PROTOCOL.md](docs/BENCHMARK_PROTOCOL.md) | Datasets, baselines, ablations, metrics, 95% CI rules, failure gallery |
+| [docs/DATA_AND_COMPLIANCE.md](docs/DATA_AND_COMPLIANCE.md) | Data statement, licensing, Nghị định 13/2023/NĐ-CP framing, limitations |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | Architecture Decision Records (ADRs) |
+| [docs/BUG_LOG.md](docs/BUG_LOG.md) | Living bug root-cause, regression test, and doc-sync ledger |
+| [.agents/rules/](.agents/rules/) | Antigravity always-on rules (Read-First, Safety/Claims, Doc-Sync) |
+| [.agents/workflows/](.agents/workflows/) | Actionable AI workflows (plan, TDD feature, bugfix+docs, verify/release) |
+
+## Planned Tech Stack
+
+- **Core Library & CLI:** Python, `pydicom`, `pylibjpeg`/`gdcm` (compressed & multi-frame DICOM)
+- **Burn-in OCR:** RapidOCR or PaddleOCR (tuned for Vietnamese diacritics) + regex (Name, DOB, CCCD, thẻ BHYT)
+- **DICOM Listener:** `pynetdicom` (C-STORE receiver & forwarder)
+- **API & Web Demo:** FastAPI + Streamlit (in-memory processing, 15-min auto-delete TTL, synthetic demo data only)
+- **Queue, Storage & Audit:** Celery + Redis, MinIO, PostgreSQL (PHI-free audit log)
+- **Packaging & QA:** Docker Compose (single-command run), `pytest`, GitHub Actions CI, `dciodvfy` or equivalent structural validation
+
+## Scope Note
+
+MedDeID-VN is a standalone DICOM tool focused on **2D modalities** (X-ray, ultrasound, 2D images). It does not process 3D craniofacial reconstruction risk and is not claimed to be end-to-end integrated with external PNG/JPG chest X-ray datasets.

@@ -1,0 +1,30 @@
+# Changelog
+
+All notable changes to **MedDeID-VN** are documented in this file.
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+### Added
+- **Repository governance & AI agent rules:**
+  - `AGENTS.md` as Single Source of Truth (Read-First Gate, safety invariants, AI pipeline, doc-sync contract).
+  - `CLAUDE.md` pointer to `AGENTS.md`.
+  - `.agents/rules/01-read-first-gate.md`, `02-meddeid-safety-and-claims.md`, `03-doc-sync-after-changes.md` (always-on rules).
+  - `.agents/workflows/01-read-and-plan.md`, `02-implement-feature-tdd.md`, `03-fix-bug-and-sync-docs.md`, `04-verify-and-release.md`.
+- **Core modular documentation (`< 8 KB` per file):**
+  - `README.md` with disclaimer banner, central claim, metrics table, and 6-stage pipeline overview.
+  - `docs/CHECKLIST.md` tracking governance, documentation, implementation deliverables, release gates, and cut priority order.
+  - `docs/ARCHITECTURE_AND_PIPELINE.md` defining the 6-stage DICOM pipeline, infra, Streamlit views, and AI engineering workflow pipeline.
+  - `docs/DICOM_PROFILE_AND_CRYPTO.md` specifying whitelist tags, element-class matrix, HMAC-SHA256 linkage, date shift, UID remapping, and key management.
+  - `docs/BENCHMARK_PROTOCOL.md` defining datasets, baselines, ablations, Clopper-Pearson 95% CI metrics, completion criteria, and failure analysis gallery.
+  - `docs/DATA_AND_COMPLIANCE.md` covering data statement, licensing, Nghị định 13/2023/NĐ-CP wording, banner text, and limitations.
+  - `docs/DECISIONS.md` recording `ADR-001` through `ADR-005`.
+  - `docs/BUG_LOG.md` initialized with structured bug-fix and doc-sync ledger template.
+- **Repository hygiene:**
+  - `.gitignore` excluding the local multi-project proposal file, secrets, Python artifacts, and raw/output medical imaging data.
+
+### Changed
+- None yet.
+
+### Fixed
+- None yet.

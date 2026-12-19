@@ -1,0 +1,51 @@
+# Architecture Decision Records (ADRs)
+
+Record every non-trivial architectural, safety, or governance decision here. Never silently reverse an `Accepted` ADR — propose a superseding entry and sync impacted docs.
+
+## ADR Template
+
+```markdown
+### ADR-NNN: Title
+- **Date:** YYYY-MM-DD
+- **Status:** Proposed | Accepted | Superseded by ADR-XXX
+- **Context:** What problem or constraint forced this choice?
+- **Decision:** What was chosen?
+- **Consequences:** Trade-offs, risks, and follow-up obligations.
+```
+
+---
+
+### ADR-001: Whitelist-Only Metadata De-Identification over Blacklist
+- **Date:** 2026-12-19
+- **Status:** Accepted
+- **Context:** Vendor-specific Private Tags, nested sequences, Overlay (`60xx`), Curve (`50xx`), and free-text fields frequently leak PHI when relying on blacklists that miss unknown tags.
+- **Decision:** Enforce a versioned **whitelist (allowlist)** profile in Stage 1; every unlisted tag is dropped (or routed to quarantine if flagged for decision).
+- **Consequences:** Lower risk of unknown tag leakage; requires maintaining explicit profile versions and recording profile version in `(0012,0063)`.
+
+### ADR-002: Stateless HMAC-SHA256 Longitudinal Linkage & Consistent Date Shift
+- **Date:** 2026-12-19
+- **Status:** Accepted
+- **Context:** Hospitals and researchers need multi-visit longitudinal linkage without maintaining a central re-identification mapping database that becomes a high-value breach target.
+- **Decision:** Derive `PatientID` (`LO` ≤ 64), `AccessionNumber` (`SH` ≤ 16), UIDs (`2.25.<dec>` ≤ 64), and per-patient date shift `k` deterministically via `HMAC-SHA256(K_project, value)`.
+- **Consequences:** Zero mapping table required; preserves inter-visit intervals across runs. Losing `K_project` permanently breaks linkage to future runs; exposing `K_project` risks offline correlation of low-entropy IDs (CCCD/BHYT/MRN).
+
+### ADR-003: Fail-Closed Quarantine Gate with 2nd-Pass OCR Verification
+- **Date:** 2026-12-19
+- **Status:** Accepted
+- **Context:** Single-pass OCR and permissive redaction risk silently exporting readable burned-in PHI (e.g., blurred text, Vietnamese diacritics, unusual fonts).
+- **Decision:** Redact **all** text spans detected in active ROI (not just regex matches), run **2nd-pass OCR** after redaction, and quarantine any study with low confidence, residual text, unknown tag decisions, or invalid output structure.
+- **Consequences:** Raises manual review volume (quarantine rate), which must be measured and reported alongside leak rate 95% upper bound.
+
+### ADR-004: Modular `< 8 KB` Documentation & Pragmatic Bilingual Policy
+- **Date:** 2026-12-19
+- **Status:** Accepted
+- **Context:** AI coding agents operating with `context-mode` enforce an 8 KB single-file read cutoff; oversized monolithic specs truncate critical safety rules. Meanwhile, the portfolio targets international engineering standards while addressing Vietnamese healthcare/legal specifics.
+- **Decision:** Split documentation into focused topic files, each strictly `< 8,192` bytes. Write technical specs, governance, rules, and workflows in **English**, preserving exact Vietnamese regulatory/domain terms (**Nghị định 13/2023/NĐ-CP**, **CCCD**, **thẻ BHYT**, diacritics).
+- **Consequences:** Full-file agent reads without truncation; clear international readability with accurate local compliance framing.
+
+### ADR-005: Multi-Agent Governance (`AGENTS.md` + `.agents/` + `CLAUDE.md`)
+- **Date:** 2026-12-19
+- **Status:** Accepted
+- **Context:** Multiple AI agents (Antigravity, OpenAI Codex, Claude Code) will collaborate on MedVN-ID; inconsistent prompt rules risk skipping Read-First checks or doc-sync after bug fixes.
+- **Decision:** Use `AGENTS.md` (no frontmatter) as Single Source of Truth, Antigravity always-on rules in `.agents/rules/`, actionable workflows in `.agents/workflows/`, and a short `CLAUDE.md` redirect. Keep the local multi-project proposal ignored via `.gitignore`.
+- **Consequences:** Uniform Read-First Gate, safety invariants, and mandatory bug-fix doc-sync across tools.
