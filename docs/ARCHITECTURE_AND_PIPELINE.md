@@ -26,6 +26,16 @@ flowchart TD
 | **5. Quarantine Gate** | Stage 1–4 status + reason codes | Single fail-closed choke point deciding `CLEAN` vs `QUARANTINE` | Any upstream trigger or missing validation pass |
 | **6. Audit & Emit** | Decision, clean bytes or hold ref | Write **PHI-free** audit record to PostgreSQL (action, tag category, hashed case ID, outcome, reason code, profile version). Emit clean DICOM to MinIO / C-STORE forward or hold in Quarantine Queue | Audit write failure aborts release (fail-closed) |
 
+### Top-5 Failure Modes & Pre-Build Guards
+
+| # | Failure Mode | Pre-Build Guard |
+| --- | --- | --- |
+| 1 | Malformed/corrupt DICOM or unsupported transfer syntax | Safe `pydicom` parse + `pylibjpeg`/`gdcm` fallback; fail-closed quarantine on decode error |
+| 2 | OCR timeout, low confidence, or Vietnamese diacritic miss | Per-frame timeout + confidence floor + safe-mode redact all text in ROI + mandatory 2nd-pass OCR → quarantine |
+| 3 | Hidden PHI in Private Tags, nested `SQ`, `60xx`/`50xx`, `0088,0200`, or filenames | Recursive whitelist-only engine + hashed output filenames |
+| 4 | VR length overflow or inconsistent UID/date linkage (`SH`>16, `LO`>64, `UI`>64) | Deterministic HMAC truncation/encoding + strict VR validator before emit |
+| 5 | PHI leak into PostgreSQL audit logs or public demo persistence | Structured PHI-free audit schema + in-memory 15-min TTL + synthetic-only demo guard |
+
 ---
 
 ## 2. Deployment & Infrastructure Architecture

@@ -30,6 +30,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Added `docs/DATASET_CHECKLIST.md` routing to `AGENTS.md` Read-First Gate, `README.md`, and `docs/CHECKLIST.md`.
 - Verified official dataset names, URLs, and licenses in `docs/DATASET_CHECKLIST.md` (`Pseudo-PHI-DICOM-Data`, `COVID-19-AR`, `MIDRC-RICORD-1c` as CC BY-NC 4.0, `BREAST-LESIONS-USG`, `B-MODE-AND-CEUS-LIVER`, `pydicom-data`, `NIH ChestX-ray14`, `NLM-MontgomeryCXRSet`, `dicom3tools`/`dciodvfy`, `KitwareMedical/dicom-anonymizer`, `pydicom/deid`) and converted items to interactive GitHub checkboxes.
 - Wired the read-only Codex CLI Cross-Verification Gate (`codex-cli 0.174.0`) into `AGENTS.md`, `docs/ARCHITECTURE_AND_PIPELINE.md`, and `.agents/workflows/02`–`04`, recorded as `ADR-006`, and synced `README.md` and `docs/CHECKLIST.md`.
+- Added 4 zero-token-bloat reliability guardrails and Balanced `codex-verify` trigger policy across `AGENTS.md`, `.agents/rules/02-meddeid-safety-and-claims.md`, `.agents/skills/codex-verify/SKILL.md`, `.agents/workflows/02`–`03`, and `docs/ARCHITECTURE_AND_PIPELINE.md` (Max-2-Loops cap, 5-line report & compact 4-field handoff, data-vs-instruction/ask-first/no-fabricated-runs hygiene, and Top-5 pipeline failure guards).
 
 ### Fixed
 - None yet.

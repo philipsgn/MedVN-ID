@@ -9,9 +9,11 @@ Use this skill as an **independent second-opinion gate** alongside `pytest` and 
 
 ## Pre-Flight & Sandbox Rule
 
+- **Trigger Policy (Balanced):** Mandatory for core logic/tests (Stages 1–6, crypto, OCR, quarantine, API/listener) and `High`/`Critical` bug fixes; **skip** for minor doc edits, typos, or trivial config tweaks to save tokens.
 - Verify local CLI availability if unsure: `codex --version` (verified against `codex-cli 0.174.0`).
 - **Sandbox note (Antigravity):** `codex` requires network access and local `~/.codex` authentication. Invoke `codex` commands with `BypassSandbox: true` (and split them from file-prep or test commands).
 - **Zero-PHI rule:** Never pass real patient PHI, secrets (`K_project`, `.env`), or raw hospital `.dcm` contents in Codex prompts.
+- **Compact Handoff:** Include a 4-field brief in the prompt: (1) what changed, (2) target files, (3) tests run, (4) what to verify first.
 
 ## Verified Commands (`codex-cli 0.174.0`)
 
@@ -42,4 +44,5 @@ Use this skill as an **independent second-opinion gate** alongside `pytest` and 
 1. Treat Codex output as **technical review input** — verify every claim against actual code, specs, and tests before acting (do not apply blind fixes).
 2. Classify each finding: `Confirmed Defect` | `False Positive` (note why) | `Out-of-Scope Follow-up`.
 3. For every **Confirmed Defect**, branch into `.agents/workflows/03-fix-bug-and-sync-docs.md`: failing regression test → root-cause fix → verify (`pytest` + re-check) → log in `docs/BUG_LOG.md` + `CHANGELOG.md` + synced specs.
-4. Keep review notes concise and PHI-free. Never leave unresolved `Critical` or `High` defects unaddressed before committing.
+4. **Max-2-Loops Cap:** Allow at most 2 fix-and-reverify rounds on the same issue. If still failing after round 2, **stop and escalate** to the user with the concrete remaining defects.
+5. Keep review notes concise and PHI-free. Never leave unresolved `Critical` or `High` defects unaddressed before committing.

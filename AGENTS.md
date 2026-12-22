@@ -53,6 +53,10 @@ Use the repository workflows matching your task:
 - **Fix a bug:** `.agents/workflows/03-fix-bug-and-sync-docs.md`
 - **Verify / release:** `.agents/workflows/04-verify-and-release.md`
 
+- **Balanced `codex-verify` Trigger (Token-Aware):** Mandatory for core logic/tests (Stages 1–6, crypto, OCR, quarantine, API/listener) and `High`/`Critical` bug fixes; **skip** for minor doc edits, typos, or trivial config tweaks.
+- **Max-2-Loops Cap:** If tests or `codex-verify` fail twice in a row on the same issue, **stop immediately** and escalate to the user with the remaining failure details (no blind retry loops).
+- **5-Line Task Completion Report:** Close each non-trivial task with 5 concise lines: (1) What changed, (2) Test / Codex verdict, (3) Docs synced, (4) Action/approval needed from user, (5) Next step.
+
 ---
 
 ## 4. Bug-Fix & Doc-Sync Contract
