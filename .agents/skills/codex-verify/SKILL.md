@@ -18,8 +18,9 @@ Use this skill as an **independent second-opinion gate** alongside `pytest` and 
 ## Verified Commands (`codex-cli 0.174.0`)
 
 1. **Review uncommitted changes (default pre-commit gate):**
+   *(Note: `codex-cli 0.174.0` rejects positional `[PROMPT]` alongside `--uncommitted`.)*
    ```powershell
-   codex review --uncommitted "Review strictly against AGENTS.md and relevant docs/*.md. Check: fail-closed quarantine triggers, DICOM VR/length bounds (LO<=64, SH<=16, UI<=64), zero-PHI logging, negative/edge-case test coverage, and doc-sync completeness. List only concrete findings with file:line and severity."
+   codex review --uncommitted
    ```
 2. **Review a specific commit or branch diff:**
    ```powershell
@@ -27,8 +28,9 @@ Use this skill as an **independent second-opinion gate** alongside `pytest` and 
    codex review --base main
    ```
 3. **Read-only deep architecture / spec / release audit:**
+   *(Pipe empty string `""` on Windows PowerShell so `codex exec` closes stdin instead of hanging on `Reading additional input from stdin...`.)*
    ```powershell
-   codex exec -s read-only --ephemeral -C . "Audit <target paths> against AGENTS.md, docs/ARCHITECTURE_AND_PIPELINE.md, docs/DICOM_PROFILE_AND_CRYPTO.md, and docs/DATA_AND_COMPLIANCE.md. Report defects, spec mismatches, hype claims, or missing fail-closed checks with file:line."
+   "" | codex exec -s read-only --ephemeral -C . "Audit <target paths> against AGENTS.md, docs/ARCHITECTURE_AND_PIPELINE.md, docs/DICOM_PROFILE_AND_CRYPTO.md, and docs/DATA_AND_COMPLIANCE.md. Report defects, spec mismatches, hype claims, or missing fail-closed checks with file:line."
    ```
 
 ## Mandatory Review Checklist (Include in Prompt)

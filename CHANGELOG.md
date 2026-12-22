@@ -24,6 +24,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `docs/BUG_LOG.md` initialized with structured bug-fix and doc-sync ledger template.
 - **Repository hygiene:**
   - `.gitignore` excluding the local multi-project proposal file, secrets, Python artifacts, and raw/output medical imaging data.
+- **Phase 1 scaffold & CI (`Python 3.12` + `uv`):**
+  - `.python-version`, `pyproject.toml`, `uv.lock`, and `.env.example` (placeholders only; optional extras for `dev`, `codecs`, `ocr`, `service`, `benchmarks`).
+  - `profiles/vn_strict_v1.yaml` versioned whitelist-only de-identification profile (`vn_strict_v1@1.0.0`).
+  - Foundation package `src/meddeid_vn/` (`__init__.py`, `config.py`, `models.py`, `cli.py`) enforcing VR length constants, PHI-free `AuditRecord` (`extra="forbid"`), and fail-closed `PipelineResult` validation.
+  - `tests/test_foundation.py` (6 synthetic unit tests covering profile, date-shift bounds, VR limits, PHI-free audit schema, fail-closed `PipelineResult`, and CLI).
+  - `.github/workflows/ci.yml` running `ruff`, `mypy --strict`, `pytest`, and `< 8 KB` Markdown gate.
+  - `docs/plans/2026-12-22-phase1-scaffolding-ci.md`.
 
 ### Changed
 - Closed the AI engineering workflow feedback loop in `AGENTS.md`, `docs/ARCHITECTURE_AND_PIPELINE.md`, `.agents/workflows/02-implement-feature-tdd.md`, and `.agents/workflows/03-fix-bug-and-sync-docs.md` (`Read-First -> Plan -> Execute (TDD) -> Test & Verify -> [Bug? -> Fix] -> Doc-Sync -> Atomic Commit -> Loop Back`).
@@ -33,4 +40,4 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Added 4 zero-token-bloat reliability guardrails and Balanced `codex-verify` trigger policy across `AGENTS.md`, `.agents/rules/02-meddeid-safety-and-claims.md`, `.agents/skills/codex-verify/SKILL.md`, `.agents/workflows/02`–`03`, and `docs/ARCHITECTURE_AND_PIPELINE.md` (Max-2-Loops cap, 5-line report & compact 4-field handoff, data-vs-instruction/ask-first/no-fabricated-runs hygiene, and Top-5 pipeline failure guards).
 
 ### Fixed
-- None yet.
+- Updated `.agents/skills/codex-verify/SKILL.md` for verified `codex-cli 0.174.0` behavior: removed positional `[PROMPT]` from `codex review --uncommitted` and piped `"" |` into `codex exec` on Windows PowerShell so stdin closes cleanly.

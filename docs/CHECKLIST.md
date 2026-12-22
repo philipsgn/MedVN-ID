@@ -33,8 +33,8 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 
 ## C. Implementation & Infrastructure Deliverables (Pending)
 
-- [ ] `pyproject.toml` / lockfile + fixed seed configuration + `.env.example` (no real secrets)
-- [ ] `profiles/` — Versioned YAML/JSON whitelist de-identification profiles
+- [x] `pyproject.toml` / lockfile (`uv.lock`, `.python-version` = 3.12) + `.env.example` (no real secrets)
+- [x] `profiles/` — Versioned YAML whitelist de-identification profile (`profiles/vn_strict_v1.yaml`)
 - [ ] `src/meddeid_vn/metadata.py` — Whitelist engine (Private, Overlay `60xx`, Curve `50xx`, Icon `0088,0200`, nested SQ, free text, DICOM SR, File Meta, DICOMDIR/paths)
 - [ ] `src/meddeid_vn/crypto.py` — `HMAC-SHA256` IDs (`LO` ≤ 64, `SH` ≤ 16), deterministic date shift `k`, `2.25.<dec>` UID remapping, key loader/rotation notes
 - [ ] `src/meddeid_vn/pixel.py` — ROI detection (US `0018,6011`, CXR border/strict), OCR (RapidOCR/PaddleOCR VN diacritics) + regex (Name/DOB/CCCD/BHYT), safe-mode redaction, 2nd-pass OCR verification
@@ -49,7 +49,7 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 - [ ] `benchmarks/` — Synthetic burn-in generator (≥ 1,000 PHI samples), `dicom-anonymizer` & `deid` runners, ablation scripts, Clopper-Pearson 95% CI reporting
 - [ ] `tests/` — Automated unit & integration tests (HMAC, date-shift, UID, VR/length bounds, compressed/multi-frame, fail-closed triggers, PHI-free audit log)
 - [ ] `Dockerfile`, `docker-compose.yml` (one-command stack: API, UI, Celery, Redis, MinIO, PostgreSQL)
-- [ ] `.github/workflows/ci.yml` — Automated pytest, lint, and safety checks
+- [x] `.github/workflows/ci.yml` — Automated pytest, ruff, mypy, and `< 8 KB` doc checks
 
 ## D. Portfolio Quality & Release Gates
 

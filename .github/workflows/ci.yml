@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up uv and Python 3.12
+        uses: astral-sh/setup-uv@v4
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: uv sync --extra dev
+
+      - name: Lint with ruff
+        run: uv run ruff check .
+
+      - name: Type-check with mypy
+        run: uv run mypy src tests
+
+      - name: Run pytest
+        run: uv run pytest -v
+
+      - name: Check Markdown size (< 8 KB)
+        run: |
+          python -c "import pathlib, sys; over=[str(p) for p in pathlib.Path('.').rglob('*.md') if '.venv' not in p.parts and p.stat().st_size>=8192]; print('OVER_8KB:', over); sys.exit(1 if over else 0)"
