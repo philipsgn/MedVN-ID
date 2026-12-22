@@ -36,6 +36,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `src/meddeid_vn/crypto.py` (`apply_crypto_linkage`, `CryptoReport`, `load_project_key`, `validate_project_key`, HMAC ID/date-shift/UID helpers) enforcing `LO` ≤ 64, `SH` ≤ 16, `2.25.<dec>` ≤ 64, consistent negative day shifts, and secret-free error messages.
   - `tests/test_metadata.py` (5 tests) and `tests/test_crypto.py` (6 tests), plus `docs/plans/2026-12-22-stage1-2-metadata-crypto.md`.
   - Updated `profiles/vn_strict_v1.yaml` with `SequenceOfUltrasoundRegions` child geometry tags and `ProfileConfig.review_required_tags` in `src/meddeid_vn/config.py`.
+- **Stage 3–5 core engines (TDD):**
+  - Moved `numpy>=1.26` into core dependencies in `pyproject.toml` and updated `uv.lock`.
+  - `src/meddeid_vn/pixel.py` (`OcrEngine`, lazy `RapidOcrAdapter`, `match_vietnamese_phi_patterns`, `compute_active_rois`, `redact_burned_in_text`, `PixelReport`) with US `(0018,6011)` peripheral ROIs, 12% CXR border / strict full-image mode, safe-mode zero-fill redaction, multi-frame support, and mandatory 2nd-pass OCR verification.
+  - `src/meddeid_vn/validate.py` (`validate_dicom_output`, `ValidationReport`) verifying in-memory round-trip, transfer syntax, photometric interpretation, pixel shape/dtype, mandatory `(0012,0062)`/`(0012,0063)` markers, and optional `dciodvfy` execution.
+  - `src/meddeid_vn/quarantine.py` (`evaluate_quarantine_gate`, `run_deid_pipeline`, `ALLOWED_2D_MODALITIES`) enforcing fail-closed Stage 5 gating and PHI-free `AuditRecord` output.
+  - `tests/test_pixel.py` (6 tests), `tests/test_validate.py` (3 tests), `tests/test_quarantine.py` (5 tests), and `docs/plans/2026-12-22-stage3-5-pixel-validate-quarantine.md`.
 
 ### Changed
 - Closed the AI engineering workflow feedback loop in `AGENTS.md`, `docs/ARCHITECTURE_AND_PIPELINE.md`, `.agents/workflows/02-implement-feature-tdd.md`, and `.agents/workflows/03-fix-bug-and-sync-docs.md` (`Read-First -> Plan -> Execute (TDD) -> Test & Verify -> [Bug? -> Fix] -> Doc-Sync -> Atomic Commit -> Loop Back`).

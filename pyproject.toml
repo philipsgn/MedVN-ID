@@ -12,6 +12,7 @@ dependencies = [
     "pydicom>=3.0.0",
     "pyyaml>=6.0.1",
     "pydantic>=2.7.0",
+    "numpy>=1.26",
 ]
 
 [project.optional-dependencies]
@@ -29,7 +30,6 @@ codecs = [
 ocr = [
     "rapidocr-onnxruntime>=1.3",
     "opencv-python-headless>=4.10",
-    "numpy>=1.26",
 ]
 service = [
     "fastapi>=0.115",

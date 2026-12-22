@@ -37,9 +37,9 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 - [x] `profiles/` — Versioned YAML whitelist de-identification profile (`profiles/vn_strict_v1.yaml`)
 - [x] `src/meddeid_vn/metadata.py` — Whitelist engine (Private, Overlay `60xx`, Curve `50xx`, Icon `0088,0200`, nested SQ, free text, File Meta, markers, review-required tags; DICOM SR deep cleaning pending)
 - [x] `src/meddeid_vn/crypto.py` — `HMAC-SHA256` IDs (`LO` ≤ 64, `SH` ≤ 16), deterministic date shift `k`, `2.25.<dec>` UID remapping, key validator/loader
-- [ ] `src/meddeid_vn/pixel.py` — ROI detection (US `0018,6011`, CXR border/strict), OCR (RapidOCR/PaddleOCR VN diacritics) + regex (Name/DOB/CCCD/BHYT), safe-mode redaction, 2nd-pass OCR verification
-- [ ] `src/meddeid_vn/validate.py` — Compressed/multi-frame re-encoding (`pylibjpeg`/`gdcm`) & structural validation (`dciodvfy` or equivalent)
-- [ ] `src/meddeid_vn/quarantine.py` — Fail-closed decision engine, reason codes, review queue persistence
+- [x] `src/meddeid_vn/pixel.py` — ROI detection (US `0018,6011`, CXR border/strict), Vietnamese PHI regex + pluggable `OcrEngine`/lazy `RapidOcrAdapter`, safe-mode redaction, 2nd-pass OCR verification
+- [x] `src/meddeid_vn/validate.py` — In-memory `dcmwrite`/`dcmread` round-trip, pixel shape/dtype, photometric, transfer syntax, markers & optional `dciodvfy` hook
+- [x] `src/meddeid_vn/quarantine.py` — Fail-closed decision gate, 2D modality guard, and end-to-end Stages 1–5 orchestrator (DB review queue persistence pending)
 - [ ] `src/meddeid_vn/audit.py` — PHI-free PostgreSQL audit logger + batch audit report exporter
 - [ ] `src/meddeid_vn/cli.py` — Batch CLI entrypoint
 - [ ] `listener/` — `pynetdicom` C-STORE receiver, anonymize, and forwarder (to C-STORE target or MinIO)
@@ -47,7 +47,7 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 - [ ] `ui/` — Streamlit views: Compliance Diff Inspector, Benchmark Report, Quarantine Queue
 - [ ] `worker/` — Celery + Redis async queue tasks
 - [ ] `benchmarks/` — Synthetic burn-in generator (≥ 1,000 PHI samples), `dicom-anonymizer` & `deid` runners, ablation scripts, Clopper-Pearson 95% CI reporting
-- [ ] `tests/` — Automated unit & integration tests (HMAC, date-shift, UID, VR/length bounds, compressed/multi-frame, fail-closed triggers, PHI-free audit log)
+- [x] `tests/` — Core unit & integration tests (31 synthetic tests: foundation, HMAC, date-shift, UID, VR/length bounds, whitelist, pixel ROI/multi-frame, validation, fail-closed quarantine; compressed codecs & DB audit tests pending)
 - [ ] `Dockerfile`, `docker-compose.yml` (one-command stack: API, UI, Celery, Redis, MinIO, PostgreSQL)
 - [x] `.github/workflows/ci.yml` — Automated pytest, ruff, mypy, and `< 8 KB` doc checks
 
