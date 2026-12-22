@@ -35,8 +35,8 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 
 - [x] `pyproject.toml` / lockfile (`uv.lock`, `.python-version` = 3.12) + `.env.example` (no real secrets)
 - [x] `profiles/` — Versioned YAML whitelist de-identification profile (`profiles/vn_strict_v1.yaml`)
-- [ ] `src/meddeid_vn/metadata.py` — Whitelist engine (Private, Overlay `60xx`, Curve `50xx`, Icon `0088,0200`, nested SQ, free text, DICOM SR, File Meta, DICOMDIR/paths)
-- [ ] `src/meddeid_vn/crypto.py` — `HMAC-SHA256` IDs (`LO` ≤ 64, `SH` ≤ 16), deterministic date shift `k`, `2.25.<dec>` UID remapping, key loader/rotation notes
+- [x] `src/meddeid_vn/metadata.py` — Whitelist engine (Private, Overlay `60xx`, Curve `50xx`, Icon `0088,0200`, nested SQ, free text, File Meta, markers, review-required tags; DICOM SR deep cleaning pending)
+- [x] `src/meddeid_vn/crypto.py` — `HMAC-SHA256` IDs (`LO` ≤ 64, `SH` ≤ 16), deterministic date shift `k`, `2.25.<dec>` UID remapping, key validator/loader
 - [ ] `src/meddeid_vn/pixel.py` — ROI detection (US `0018,6011`, CXR border/strict), OCR (RapidOCR/PaddleOCR VN diacritics) + regex (Name/DOB/CCCD/BHYT), safe-mode redaction, 2nd-pass OCR verification
 - [ ] `src/meddeid_vn/validate.py` — Compressed/multi-frame re-encoding (`pylibjpeg`/`gdcm`) & structural validation (`dciodvfy` or equivalent)
 - [ ] `src/meddeid_vn/quarantine.py` — Fail-closed decision engine, reason codes, review queue persistence

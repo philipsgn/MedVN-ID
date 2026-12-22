@@ -31,6 +31,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `tests/test_foundation.py` (6 synthetic unit tests covering profile, date-shift bounds, VR limits, PHI-free audit schema, fail-closed `PipelineResult`, and CLI).
   - `.github/workflows/ci.yml` running `ruff`, `mypy --strict`, `pytest`, and `< 8 KB` Markdown gate.
   - `docs/plans/2026-12-22-phase1-scaffolding-ci.md`.
+- **Stage 1–2 core engines (TDD):**
+  - `src/meddeid_vn/metadata.py` (`filter_metadata`, `MetadataReport`) enforcing recursive whitelist filtering, dropping Private/Overlay `60xx`/Curve `50xx`/Icon `0088,0200`/free-text/unlisted tags, scrubbing File Meta, preserving `PixelData` & US ROI geometry tags, setting `(0012,0062)`/`(0012,0063)`, and emitting `UNKNOWN_TAG_REVIEW` for review-required tags.
+  - `src/meddeid_vn/crypto.py` (`apply_crypto_linkage`, `CryptoReport`, `load_project_key`, `validate_project_key`, HMAC ID/date-shift/UID helpers) enforcing `LO` ≤ 64, `SH` ≤ 16, `2.25.<dec>` ≤ 64, consistent negative day shifts, and secret-free error messages.
+  - `tests/test_metadata.py` (5 tests) and `tests/test_crypto.py` (6 tests), plus `docs/plans/2026-12-22-stage1-2-metadata-crypto.md`.
+  - Updated `profiles/vn_strict_v1.yaml` with `SequenceOfUltrasoundRegions` child geometry tags and `ProfileConfig.review_required_tags` in `src/meddeid_vn/config.py`.
 
 ### Changed
 - Closed the AI engineering workflow feedback loop in `AGENTS.md`, `docs/ARCHITECTURE_AND_PIPELINE.md`, `.agents/workflows/02-implement-feature-tdd.md`, and `.agents/workflows/03-fix-bug-and-sync-docs.md` (`Read-First -> Plan -> Execute (TDD) -> Test & Verify -> [Bug? -> Fix] -> Doc-Sync -> Atomic Commit -> Loop Back`).

@@ -72,6 +72,7 @@ class ProfileConfig(BaseModel):
     deidentification_markers: DeidentificationMarkers
     drop_classes: DropClassesConfig
     allowed_tags: list[str] = Field(min_length=1)
+    review_required_tags: list[str] = Field(default_factory=list)
     crypto: CryptoConfig
     quarantine: QuarantineConfig
 

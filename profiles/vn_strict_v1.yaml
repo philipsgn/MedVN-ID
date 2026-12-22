@@ -34,6 +34,17 @@ allowed_tags:
   - PixelSpacing
   - ImagerPixelSpacing
   - SequenceOfUltrasoundRegions
+  - RegionSpatialFormat
+  - RegionDataType
+  - RegionFlags
+  - RegionLocationMinX0
+  - RegionLocationMinY0
+  - RegionLocationMaxX1
+  - RegionLocationMaxY1
+  - PhysicalUnitsXDirection
+  - PhysicalUnitsYDirection
+  - PhysicalDeltaX
+  - PhysicalDeltaY
   - TransferSyntaxUID
   - PatientID
   - AccessionNumber
