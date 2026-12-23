@@ -42,6 +42,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `src/meddeid_vn/validate.py` (`validate_dicom_output`, `ValidationReport`) verifying in-memory round-trip, transfer syntax, photometric interpretation, pixel shape/dtype, mandatory `(0012,0062)`/`(0012,0063)` markers, and optional `dciodvfy` execution.
   - `src/meddeid_vn/quarantine.py` (`evaluate_quarantine_gate`, `run_deid_pipeline`, `ALLOWED_2D_MODALITIES`) enforcing fail-closed Stage 5 gating and PHI-free `AuditRecord` output.
   - `tests/test_pixel.py` (6 tests), `tests/test_validate.py` (3 tests), `tests/test_quarantine.py` (5 tests), and `docs/plans/2026-12-22-stage3-5-pixel-validate-quarantine.md`.
+- **Stage 6 & real `RapidOCR` check (TDD):**
+  - `src/meddeid_vn/audit.py` (`AuditSink`, `JsonlAuditSink`, `BatchSummary`, `export_batch_report`, fail-closed `process_dicom_file` auditing before emit and hashing filenames).
+  - `src/meddeid_vn/cli.py` (`run` batch subcommand with `--ocr {rapidocr,noop}`, `--strict-full-image`, `--run-dciodvfy`).
+  - `_to_uint8_ocr_frame` in `src/meddeid_vn/pixel.py` + `tests/test_audit_cli.py` (5 tests) + `tests/test_real_ocr_integration.py` (verified on bundled `pydicom` `US` DICOM `examples_rgb_color.dcm`).
 
 ### Changed
 - Closed the AI engineering workflow feedback loop in `AGENTS.md`, `docs/ARCHITECTURE_AND_PIPELINE.md`, `.agents/workflows/02-implement-feature-tdd.md`, and `.agents/workflows/03-fix-bug-and-sync-docs.md` (`Read-First -> Plan -> Execute (TDD) -> Test & Verify -> [Bug? -> Fix] -> Doc-Sync -> Atomic Commit -> Loop Back`).

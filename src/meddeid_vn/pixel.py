@@ -80,6 +80,19 @@ class OcrEngine(Protocol):
     def detect(self, frame: NDArray[Any]) -> list[OcrDetection]: ...
 
 
+def _to_uint8_ocr_frame(frame: NDArray[Any]) -> NDArray[np.uint8]:
+    """Normalize arbitrary DICOM frame dtypes safely to uint8 [0, 255] for OCR."""
+    if frame.dtype == np.uint8:
+        return frame
+    arr = frame.astype(np.float32, copy=False)
+    min_val = float(np.min(arr))
+    max_val = float(np.max(arr))
+    if max_val <= min_val:
+        return np.zeros(arr.shape, dtype=np.uint8)
+    scaled = (arr - min_val) * (255.0 / (max_val - min_val))
+    return np.clip(scaled, 0.0, 255.0).astype(np.uint8)
+
+
 class RapidOcrAdapter:
     """Lazy wrapper around rapidocr-onnxruntime to keep core installs lightweight."""
 
@@ -88,7 +101,7 @@ class RapidOcrAdapter:
         self._engine: Any = module.RapidOCR()
 
     def detect(self, frame: NDArray[Any]) -> list[OcrDetection]:
-        result, _ = self._engine(frame)
+        result, _ = self._engine(_to_uint8_ocr_frame(frame))
         if not result:
             return []
         detections: list[OcrDetection] = []

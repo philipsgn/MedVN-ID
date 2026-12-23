@@ -40,8 +40,8 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 - [x] `src/meddeid_vn/pixel.py` — ROI detection (US `0018,6011`, CXR border/strict), Vietnamese PHI regex + pluggable `OcrEngine`/lazy `RapidOcrAdapter`, safe-mode redaction, 2nd-pass OCR verification
 - [x] `src/meddeid_vn/validate.py` — In-memory `dcmwrite`/`dcmread` round-trip, pixel shape/dtype, photometric, transfer syntax, markers & optional `dciodvfy` hook
 - [x] `src/meddeid_vn/quarantine.py` — Fail-closed decision gate, 2D modality guard, and end-to-end Stages 1–5 orchestrator (DB review queue persistence pending)
-- [ ] `src/meddeid_vn/audit.py` — PHI-free PostgreSQL audit logger + batch audit report exporter
-- [ ] `src/meddeid_vn/cli.py` — Batch CLI entrypoint
+- [x] `src/meddeid_vn/audit.py` — PHI-free `AuditSink` / `JsonlAuditSink`, fail-closed `process_dicom_file`, and batch summary exporter (PostgreSQL sink pending in service stack)
+- [x] `src/meddeid_vn/cli.py` — Batch CLI (`check-profile`, `run --ocr {rapidocr,noop}`)
 - [ ] `listener/` — `pynetdicom` C-STORE receiver, anonymize, and forwarder (to C-STORE target or MinIO)
 - [ ] `api/` — FastAPI backend (in-memory processing, 15-min auto-delete TTL)
 - [ ] `ui/` — Streamlit views: Compliance Diff Inspector, Benchmark Report, Quarantine Queue
