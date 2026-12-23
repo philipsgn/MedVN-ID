@@ -21,6 +21,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `synthetic_burnin.py` (disjoint `tuning` vs `eval` Vietnamese font/size/PHI pools).
   - `baselines.py` (executed `no_op`, `ps315_basic`, `dicom-anonymizer==2.1.0`, `deid==0.4.13`, `meddeid_vn_full`, and `meddeid_vn_no_private_strip`).
   - `fetch_datasets.py` (official NLM Montgomery directory fetcher + SHA-256 manifest) & `run_benchmark.py` (Markdown + JSON report).
+- **Khối 3 service & deployment stack:**
+  - `api/app.py` (FastAPI in-memory 15-min TTL store, `/health`, `/deidentify`, `/cases/{id}/download`, `/quarantine`, `/quarantine/{id}/review`, `/benchmark/latest`).
+  - `ui/app.py` (Streamlit 3 screens: Compliance Diff Inspector, Benchmark Report, Quarantine Queue + disclaimer banner).
+  - `listener/cstore_server.py` (`pynetdicom` C-STORE SCP enforcing fail-closed audit-before-emit).
+  - `Dockerfile` & `docker-compose.yml` (`api`, `ui`, `postgres`, `redis`, `minio`; env-driven secrets only).
+  - `tests/test_service_listener.py` (5 FastAPI TTL/quarantine + C-STORE handler tests).
 
 ### Changed
 - Closed AI workflow feedback loop (`Read-First -> Plan -> TDD -> Verify -> Codex -> [Bug? Fix] -> Doc-Sync -> Commit -> Loop Back`).

@@ -42,13 +42,13 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 - [x] `src/meddeid_vn/quarantine.py` — Fail-closed decision gate, 2D modality guard, and end-to-end Stages 1–5 orchestrator (DB review queue persistence pending)
 - [x] `src/meddeid_vn/audit.py` — PHI-free `AuditSink` / `JsonlAuditSink`, fail-closed `process_dicom_file`, and batch summary exporter (PostgreSQL sink pending in service stack)
 - [x] `src/meddeid_vn/cli.py` — Batch CLI (`check-profile`, `run --ocr {rapidocr,noop}`)
-- [ ] `listener/` — `pynetdicom` C-STORE receiver, anonymize, and forwarder (to C-STORE target or MinIO)
-- [ ] `api/` — FastAPI backend (in-memory processing, 15-min auto-delete TTL)
-- [ ] `ui/` — Streamlit views: Compliance Diff Inspector, Benchmark Report, Quarantine Queue
+- [x] `listener/` — `pynetdicom` C-STORE receiver, fail-closed Stages 1–6 audit-before-emit, hashed filenames (`listener/cstore_server.py`)
+- [x] `api/` — FastAPI backend (in-memory processing, 15-min auto-delete TTL, quarantine review, benchmark JSON)
+- [x] `ui/` — Streamlit 3 views: Compliance Diff Inspector, Benchmark Report, Quarantine Queue
 - [ ] `worker/` — Celery + Redis async queue tasks
 - [x] `benchmarks/` — Clopper-Pearson 95% CI metrics, disjoint Vietnamese synthetic burn-in generator, real `dicom-anonymizer`/`deid` runners, Montgomery fetcher, smoke runner (full ≥ 1,000-span eval pending dataset download)
-- [x] `tests/` — Core unit & integration tests (31 synthetic tests: foundation, HMAC, date-shift, UID, VR/length bounds, whitelist, pixel ROI/multi-frame, validation, fail-closed quarantine; compressed codecs & DB audit tests pending)
-- [ ] `Dockerfile`, `docker-compose.yml` (one-command stack: API, UI, Celery, Redis, MinIO, PostgreSQL)
+- [x] `tests/` — Core unit & integration tests (47 synthetic + public DICOM tests: foundation, HMAC/UID/date-shift, whitelist, pixel ROI/multi-frame, real `RapidOCR`, validation, fail-closed quarantine, baselines, FastAPI TTL, C-STORE)
+- [x] `Dockerfile`, `docker-compose.yml` (one-command stack: API, UI, Redis, MinIO, PostgreSQL; Celery worker pending)
 - [x] `.github/workflows/ci.yml` — Automated pytest, ruff, mypy, and `< 8 KB` doc checks
 
 ## D. Portfolio Quality & Release Gates

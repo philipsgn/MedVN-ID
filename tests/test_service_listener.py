@@ -1,0 +1,212 @@
+"""Tests for Khối 3 FastAPI 15m-TTL backend and pynetdicom C-STORE handler."""
+
+from __future__ import annotations
+
+import io
+from collections.abc import Sequence
+from pathlib import Path
+
+import numpy as np
+import pytest
+from pydicom import dcmwrite
+from pydicom.dataset import Dataset, FileMetaDataset
+from pydicom.uid import UID, ExplicitVRLittleEndian
+
+from meddeid_vn.audit import JsonlAuditSink
+from meddeid_vn.config import load_profile
+from meddeid_vn.models import AuditRecord
+from meddeid_vn.pixel import OcrDetection
+
+TEST_KEY = b"0123456789abcdef0123456789abcdef"
+PROFILE_PATH = Path("profiles/vn_strict_v1.yaml")
+
+
+class _EmptyOcr:
+    def detect(self, frame: object) -> list[OcrDetection]:
+        return []
+
+
+class _FailingAuditSink:
+    def write_records(self, records: Sequence[AuditRecord]) -> None:
+        raise OSError("audit sink unavailable")
+
+
+def _make_dicom(modality: str = "CR") -> Dataset:
+    meta = FileMetaDataset()
+    meta.MediaStorageSOPClassUID = UID("1.2.840.10008.5.1.4.1.1.1")
+    meta.MediaStorageSOPInstanceUID = UID("1.2.826.0.1.3680043.8.498.80001")
+    meta.TransferSyntaxUID = ExplicitVRLittleEndian
+
+    ds = Dataset()
+    ds.file_meta = meta
+    ds.Modality = modality
+    ds.SOPClassUID = UID("1.2.840.10008.5.1.4.1.1.1")
+    ds.SOPInstanceUID = UID("1.2.826.0.1.3680043.8.498.80001")
+    ds.StudyInstanceUID = UID("1.2.826.0.1.3680043.8.498.80002")
+    ds.SeriesInstanceUID = UID("1.2.826.0.1.3680043.8.498.80003")
+    ds.PatientName = "NGUYEN VAN API SYNTH"
+    ds.PatientID = "SYNTH-API-001"
+    ds.AccessionNumber = "SYNTH-ACC-801"
+    ds.StudyDate = "20240901"
+    ds.Rows = 32
+    ds.Columns = 32
+    ds.BitsAllocated = 8
+    ds.BitsStored = 8
+    ds.HighBit = 7
+    ds.PixelRepresentation = 0
+    ds.PhotometricInterpretation = "MONOCHROME2"
+    ds.SamplesPerPixel = 1
+    ds.PixelData = np.full((32, 32), 160, dtype=np.uint8).tobytes()
+    return ds
+
+
+def _to_dcm_bytes(ds: Dataset) -> bytes:
+    buf = io.BytesIO()
+    dcmwrite(buf, ds, enforce_file_format=True)
+    return buf.getvalue()
+
+
+def test_api_health_includes_disclaimer_banner_and_ttl() -> None:
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+
+    from api.app import create_app
+
+    client = TestClient(create_app(profile_path=PROFILE_PATH, ttl_seconds=900))
+    resp = client.get("/health")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "ok"
+    assert body["ttl_seconds"] == 900
+    assert "Nghị định 13/2023/NĐ-CP" in body["banner"]
+
+
+def test_api_deidentify_clean_download_and_ttl_eviction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+
+    from api.app import create_app
+
+    monkeypatch.setenv("MEDDEID_K_PROJECT", TEST_KEY.decode("utf-8"))
+    now = [100.0]
+    client = TestClient(
+        create_app(profile_path=PROFILE_PATH, ttl_seconds=900, clock=lambda: now[0])
+    )
+
+    payload = _to_dcm_bytes(_make_dicom("CR"))
+    resp = client.post(
+        "/deidentify?ocr_mode=noop",
+        files={"file": ("NGUYEN_VAN_PHI.dcm", payload, "application/dicom")},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "CLEAN"
+    assert "NGUYEN_VAN_PHI" not in resp.text
+    assert "NGUYEN VAN API SYNTH" not in resp.text
+    assert "SYNTH-API-001" not in resp.text
+
+    case_id = body["hashed_case_id"]
+    dl = client.get(f"/cases/{case_id}/download")
+    assert dl.status_code == 200
+    assert len(dl.content) > 0
+
+    # Advance clock past 15-minute TTL -> auto-deleted from memory.
+    now[0] = 1001.0
+    expired = client.get(f"/cases/{case_id}/download")
+    assert expired.status_code == 404
+
+
+def test_api_quarantine_list_and_manual_review(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+
+    from api.app import create_app
+
+    monkeypatch.setenv("MEDDEID_K_PROJECT", TEST_KEY.decode("utf-8"))
+    client = TestClient(create_app(profile_path=PROFILE_PATH, ttl_seconds=900))
+
+    payload = _to_dcm_bytes(_make_dicom("CT"))
+    resp = client.post(
+        "/deidentify?ocr_mode=noop",
+        files={"file": ("SYNTH_CT_UNSUPPORTED.dcm", payload, "application/dicom")},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "QUARANTINE"
+    assert "UNSUPPORTED_MODALITY" in body["reasons"]
+
+    case_id = body["hashed_case_id"]
+    assert client.get(f"/cases/{case_id}/download").status_code == 404
+
+    listing = client.get("/quarantine")
+    assert listing.status_code == 200
+    items = listing.json()["items"]
+    assert any(item["hashed_case_id"] == case_id for item in items)
+    assert "NGUYEN VAN API SYNTH" not in listing.text
+
+    review = client.post(
+        f"/quarantine/{case_id}/review",
+        json={"decision": "reject", "reason_code": "manual_reject_3d"},
+    )
+    assert review.status_code == 200
+    assert review.json()["status"] == "resolved"
+    assert all(
+        item["hashed_case_id"] != case_id for item in client.get("/quarantine").json()["items"]
+    )
+
+
+def test_cstore_handler_emits_hashed_clean_file_and_audits(tmp_path: Path) -> None:
+    pytest.importorskip("pynetdicom")
+    from listener.cstore_server import handle_cstore_dataset
+
+    ds = _make_dicom("CR")
+    out_dir = tmp_path / "clean"
+    q_dir = tmp_path / "quarantine"
+    audit_path = tmp_path / "audit.jsonl"
+
+    status = handle_cstore_dataset(
+        ds=ds,
+        file_meta=ds.file_meta,
+        output_dir=out_dir,
+        quarantine_dir=q_dir,
+        audit_sink=JsonlAuditSink(audit_path),
+        key=TEST_KEY,
+        profile=load_profile(PROFILE_PATH),
+        ocr_engine=_EmptyOcr(),
+    )
+
+    assert status == 0x0000
+    assert len(list(out_dir.glob("*.dcm"))) == 1
+    assert audit_path.exists()
+    raw_audit = audit_path.read_text(encoding="utf-8")
+    assert "NGUYEN VAN API SYNTH" not in raw_audit
+
+
+def test_cstore_handler_fail_closed_on_audit_failure(tmp_path: Path) -> None:
+    pytest.importorskip("pynetdicom")
+    from listener.cstore_server import handle_cstore_dataset
+
+    ds = _make_dicom("CR")
+    out_dir = tmp_path / "clean"
+    q_dir = tmp_path / "quarantine"
+
+    status = handle_cstore_dataset(
+        ds=ds,
+        file_meta=ds.file_meta,
+        output_dir=out_dir,
+        quarantine_dir=q_dir,
+        audit_sink=_FailingAuditSink(),
+        key=TEST_KEY,
+        profile=load_profile(PROFILE_PATH),
+        ocr_engine=_EmptyOcr(),
+    )
+
+    assert status == 0xC000
+    assert not out_dir.exists() or list(out_dir.glob("*.dcm")) == []
