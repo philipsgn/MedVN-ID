@@ -27,11 +27,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `listener/cstore_server.py` (`pynetdicom` C-STORE SCP enforcing fail-closed audit-before-emit).
   - `Dockerfile` & `docker-compose.yml` (`api`, `ui`, `postgres`, `redis`, `minio`; env-driven secrets only).
   - `tests/test_service_listener.py` (5 FastAPI TTL/quarantine + C-STORE handler tests).
+- **Full v1 real benchmark (`docs/BENCHMARK_RESULTS.md`):**
+  - `benchmarks/run_full_benchmark.py` & `benchmarks/fetch_idc_ultrasound.py` (bounded 247.7 MB `LiverUS-107` GE US multi-frame DICOMs with `(0018,6011)`).
+  - Measured `Pseudo-PHI-DICOM-Data` (`n=200`, `8,020` tags: `meddeid_vn_full` `8,020/8,020` `[99.95%, 100.00%]` in `0.6s`, Stage 5 blocked `128/128` 3D files) and `NLM-MontgomeryCXRSet` (`125` held-out CXRs × `8` VN spans = `1,000` spans: `0/59` central lung hits, `52.8%` quarantine rate, honest miss `38/1,000` `[2.70%, 5.18%]` emitted leaks vs `≤ 0.5%` target).
 
 ### Changed
 - Closed AI workflow feedback loop (`Read-First -> Plan -> TDD -> Verify -> Codex -> [Bug? Fix] -> Doc-Sync -> Commit -> Loop Back`).
 - Added 4 zero-token-bloat guardrails (Max-2-Loops cap, 5-line report & 4-field handoff, prompt-injection/ask-first/no-fabricated-runs hygiene, Top-5 failure guards) and Balanced `codex-verify` policy.
-- Verified official dataset licenses (`MIDRC-RICORD-1c` CC BY-NC 4.0, `Pseudo-PHI-DICOM-Data`, `COVID-19-AR`, `BREAST-LESIONS-USG`, `B-MODE-AND-CEUS-LIVER`, `NIH ChestX-ray14`, `NLM-MontgomeryCXRSet`); updated broken `openi.nlm.nih.gov` Montgomery zip URL to live `data.lhncbc.nlm.nih.gov` directory (noting automated `urllib` HTTP 403).
+- Verified official dataset licenses (`MIDRC-RICORD-1c` CC BY-NC 4.0, `Pseudo-PHI-DICOM-Data`, `COVID-19-AR`, `B-MODE-AND-CEUS-LIVER`, `NIH ChestX-ray14`, `NLM-MontgomeryCXRSet`); corrected `BREAST-LESIONS-USG` (PNG+XLSX only, no `.dcm`) and updated `openi.nlm.nih.gov` Montgomery link to `data.lhncbc.nlm.nih.gov`.
+- Upgraded `benchmarks/synthetic_burnin.py` to deterministic non-overlapping 2×N border-slot placement.
 - Added `pythonpath = ["."]` and moved `numpy>=1.26` to core dependencies in `pyproject.toml`.
 
 ### Fixed

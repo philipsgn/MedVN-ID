@@ -26,6 +26,7 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 - [x] `docs/ARCHITECTURE_AND_PIPELINE.md` — 6-stage DICOM pipeline, infra, UI, AI workflow pipeline
 - [x] `docs/DICOM_PROFILE_AND_CRYPTO.md` — Whitelist tags, element-class matrix, HMAC/date-shift/UID, keys
 - [x] `docs/BENCHMARK_PROTOCOL.md` — Datasets, baselines, ablations, metrics, 95% CI, failure gallery
+- [x] `docs/BENCHMARK_RESULTS.md` — Observed v1 benchmark results (200 TCIA DICOMs + 1,000 VN spans)
 - [x] `docs/DATASET_CHECKLIST.md` — Dataset, font, mask, and baseline tool download checklist
 - [x] `docs/DATA_AND_COMPLIANCE.md` — Data statement, licensing, Nghị định 13/2023/NĐ-CP wording, limitations
 - [x] `docs/DECISIONS.md` — Architecture Decision Records (`ADR-001` to `ADR-006`)
@@ -46,7 +47,7 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 - [x] `api/` — FastAPI backend (in-memory processing, 15-min auto-delete TTL, quarantine review, benchmark JSON)
 - [x] `ui/` — Streamlit 3 views: Compliance Diff Inspector, Benchmark Report, Quarantine Queue
 - [ ] `worker/` — Celery + Redis async queue tasks
-- [x] `benchmarks/` — Clopper-Pearson 95% CI metrics, disjoint Vietnamese synthetic burn-in generator, real `dicom-anonymizer`/`deid` runners, Montgomery fetcher, smoke runner (full ≥ 1,000-span eval pending dataset download)
+- [x] `benchmarks/` — Clopper-Pearson 95% CI metrics, disjoint Vietnamese synthetic burn-in (non-overlapping slots), real `dicom-anonymizer`/`deid` runners, IDC ultrasound fetcher, full 200-DICOM + 1,000-span runner (`docs/BENCHMARK_RESULTS.md`)
 - [x] `tests/` — Core unit & integration tests (47 synthetic + public DICOM tests: foundation, HMAC/UID/date-shift, whitelist, pixel ROI/multi-frame, real `RapidOCR`, validation, fail-closed quarantine, baselines, FastAPI TTL, C-STORE)
 - [x] `Dockerfile`, `docker-compose.yml` (one-command stack: API, UI, Redis, MinIO, PostgreSQL; Celery worker pending)
 - [x] `.github/workflows/ci.yml` — Automated pytest, ruff, mypy, and `< 8 KB` doc checks

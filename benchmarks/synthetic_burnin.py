@@ -21,7 +21,7 @@ TUNING_FONT_NAMES: tuple[str, ...] = ("arial.ttf", "calibri.ttf")
 EVAL_FONT_NAMES: tuple[str, ...] = ("cour.ttf", "georgia.ttf", "consola.ttf")
 
 TUNING_SIZES: tuple[int, ...] = (16, 20)
-EVAL_SIZES: tuple[int, ...] = (18, 22, 26)
+EVAL_SIZES: tuple[int, ...] = (15, 17, 19)
 
 TUNING_PHI_VALUES: tuple[str, ...] = (
     "Họ tên: NGUYỄN VĂN AN",
@@ -32,12 +32,12 @@ TUNING_PHI_VALUES: tuple[str, ...] = (
     "Mã BN: TUNE-0042",
 )
 EVAL_PHI_VALUES: tuple[str, ...] = (
-    "Họ và tên: TRẦN THỊ BÌNH",
+    "TRẦN THỊ BÌNH",
     "NS: 19/11/1976",
-    "CCCD 001176009876",
-    "BHYT GD4019998887776",
-    "BV ĐA KHOA GIẢ LẬP",
-    "Mã BN: EVAL-9104",
+    "001176009876",
+    "GD4019998887776",
+    "BV GIẢ LẬP A",
+    "Mã: EVAL-9104",
 )
 
 _WINDOWS_FONTS_DIR = Path("C:/Windows/Fonts")
@@ -56,10 +56,10 @@ def generate_burnin_dicom(
     base_image: NDArray[Any],
     split: SplitName,
     seed: int,
-    spans_per_image: int = 4,
+    spans_per_image: int = 8,
     modality: str = "CR",
 ) -> tuple[Dataset, list[BoundingBox]]:
-    """Overlay disjoint synthetic Vietnamese PHI spans into border bands of a clean 2D image."""
+    """Overlay non-overlapping synthetic Vietnamese PHI spans into border slots."""
     if base_image.ndim != 2:
         raise ValueError("base_image must be a 2D grayscale array")
 
@@ -78,33 +78,47 @@ def generate_burnin_dicom(
     pil_img = Image.fromarray(img_u8, mode="L")
     draw = ImageDraw.Draw(pil_img)
 
-    top_band_max = max(32, int(height * 0.11))
-    bottom_band_min = min(height - 32, int(height * 0.89))
+    # Deterministic 2xN non-overlapping slot grid inside top and bottom 11% border bands.
+    band_h = max(30, int(height * 0.11))
+    cols = max(1, (spans_per_image + 1) // 2)
+    slot_w = max(40, width // cols)
 
     gt_boxes: list[BoundingBox] = []
     for idx in range(spans_per_image):
+        row = 0 if idx < cols else 1
+        col = idx if row == 0 else idx - cols
+        slot_x0 = col * slot_w + 4
+        slot_x1 = min(width - 4, (col + 1) * slot_w - 4)
+        slot_y0 = 4 if row == 0 else max(4, height - band_h + 4)
+        slot_y1 = min(band_h - 4, height - 4) if row == 0 else height - 4
+
         text = phi_pool[(idx + rng.randrange(len(phi_pool))) % len(phi_pool)]
-        size = max(12, min(rng.choice(sizes), max(12, top_band_max // 2)))
-        font = _load_font(font_names, size=size, rng=rng)
+        chosen_size = rng.choice(sizes)
+        font = _load_font(font_names, size=chosen_size, rng=rng)
         bbox = draw.textbbox((0, 0), text, font=font)
-        tw = max(1, int(bbox[2] - bbox[0]))
-        th = max(1, int(bbox[3] - bbox[1]))
+        tw = int(bbox[2] - bbox[0])
+        th = int(bbox[3] - bbox[1])
 
-        max_x = max(4, width - tw - 6)
-        x = rng.randint(4, max_x)
-        if idx % 2 == 0:
-            y = rng.randint(2, max(2, top_band_max - th - 2))
-        else:
-            y = rng.randint(max(2, bottom_band_min), max(2, height - th - 2))
+        avail_w = max(20, slot_x1 - slot_x0 - 6)
+        avail_h = max(16, slot_y1 - slot_y0 - 4)
+        while (tw > avail_w or th > avail_h) and chosen_size > 11:
+            chosen_size -= 1
+            font = _load_font(font_names, size=chosen_size, rng=rng)
+            bbox = draw.textbbox((0, 0), text, font=font)
+            tw = int(bbox[2] - bbox[0])
+            th = int(bbox[3] - bbox[1])
 
-        x0 = max(0, min(width - 1, x))
-        y0 = max(0, min(height - 1, y))
-        x1 = max(x0 + 1, min(width, x + tw + 4))
-        y1 = max(y0 + 1, min(height, y + th + 4))
+        tw = max(1, min(tw, avail_w))
+        th = max(1, min(th, avail_h))
+        max_jx = max(0, slot_x1 - slot_x0 - tw - 4)
+        max_jy = max(0, slot_y1 - slot_y0 - th - 4)
+        x0 = slot_x0 + (rng.randint(0, max_jx) if max_jx > 0 else 0)
+        y0 = slot_y0 + (rng.randint(0, max_jy) if max_jy > 0 else 0)
+        x1 = min(width, x0 + tw + 4)
+        y1 = min(height, y0 + th + 4)
 
-        # High-contrast dark backing strip mimicking scanner burn-in overlay.
         draw.rectangle([x0, y0, x1, y1], fill=10)
-        fill_val = 235 if split == "tuning" else rng.randint(215, 250)
+        fill_val = 235 if split == "tuning" else rng.randint(218, 250)
         draw.text((x0 + 2, y0 + 1), text, fill=fill_val, font=font)
         gt_boxes.append(BoundingBox(x0=x0, y0=y0, x1=x1, y1=y1))
 

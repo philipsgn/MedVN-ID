@@ -6,7 +6,7 @@
 
 ## Status
 
-**Phase:** Documentation, pipeline specification, and AI governance foundation (implementation pending).
+**Phase:** Core Stages 1–6, benchmark framework, FastAPI/Streamlit/C-STORE/Docker stack, and v1 real benchmark completed (see [docs/BENCHMARK_RESULTS.md](docs/BENCHMARK_RESULTS.md); v2 pixel-OCR tuning & failure gallery pending).
 See [docs/CHECKLIST.md](docs/CHECKLIST.md) for current completion state.
 
 ## Central Claim
@@ -53,6 +53,7 @@ Detailed stage contracts, UI screens, and AI engineering workflows live in [docs
 | [docs/ARCHITECTURE_AND_PIPELINE.md](docs/ARCHITECTURE_AND_PIPELINE.md) | 6-stage DICOM pipeline, infra, Streamlit views, and AI workflow pipeline |
 | [docs/DICOM_PROFILE_AND_CRYPTO.md](docs/DICOM_PROFILE_AND_CRYPTO.md) | Whitelist tags, element-class matrix, HMAC/date-shift/UID specs, key mgmt |
 | [docs/BENCHMARK_PROTOCOL.md](docs/BENCHMARK_PROTOCOL.md) | Datasets, baselines, ablations, metrics, 95% CI rules, failure gallery |
+| [docs/BENCHMARK_RESULTS.md](docs/BENCHMARK_RESULTS.md) | Observed v1 results (`Pseudo-PHI` `n=200` + Montgomery `1,000` VN spans, 95% CI) |
 | [docs/DATASET_CHECKLIST.md](docs/DATASET_CHECKLIST.md) | Download checklist for datasets, lung masks, VN fonts, and baseline tools |
 | [docs/DATA_AND_COMPLIANCE.md](docs/DATA_AND_COMPLIANCE.md) | Data statement, licensing, Nghị định 13/2023/NĐ-CP framing, limitations |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Architecture Decision Records (ADRs) |

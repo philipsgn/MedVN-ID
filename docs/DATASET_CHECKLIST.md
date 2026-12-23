@@ -19,16 +19,15 @@ data/
 
 ### A. Gold-Standard DICOM Metadata, Private Tags & Ultrasound ROI (`data/raw/dicom/`)
 
-- [ ] **`Pseudo-PHI-DICOM-Data`** (TCIA / NCI MIDI) — Gold-standard DICOM de-identification benchmark: paired synthetic-PHI-injected DICOMs and TCIA reference de-identified DICOMs with real vendor Private Tags. Filter 2D/DX/CR/US for pixel checks; use full headers for metadata/private-tag tests.
+- [x] **`Pseudo-PHI-DICOM-Data`** (TCIA / NCI MIDI) — Downloaded locally to `data/raw/pseudo_phi_dicom_data/` (1,693 `.dcm` verified, 100% with real Private Tags across GE/SIEMENS/Philips/FUJIFILM/TOSHIBA; 72 2D `CR`/`DX`/`MG` + 1,621 3D `CT`/`MR`/`PT`).
   - **License:** CC BY 4.0 (attribution required) | **Portal:** https://www.cancerimagingarchive.net/ | **Demo safe:** Check attribution & collection terms
-- [ ] **`COVID-19-AR`** (TCIA) — Chest X-ray (`CR`/`DX`) and CT DICOMs from 105 patients (filter `CR`/`DX` for 2D scope).
+- [ ] **`COVID-19-AR`** (TCIA, optional) — Chest X-ray (`CR`/`DX`) and CT DICOMs from 105 patients.
   - **License:** CC BY 4.0 (attribution required) | **Portal:** https://www.cancerimagingarchive.net/ | **Demo safe:** Verify attribution
-- [ ] **`MIDRC-RICORD-1c`** (TCIA) — 998 `DX`/`CR` chest X-ray exams (361 patients) across multiple international sites (diverse vendors & transfer syntaxes).
+- [ ] **`MIDRC-RICORD-1c`** (TCIA, optional) — 998 `DX`/`CR` chest X-ray exams (361 patients) across multiple international sites.
   - **License:** **CC BY-NC 4.0** (non-commercial research only — keep out of commercial demos) | **Portal:** https://www.cancerimagingarchive.net/
-- [ ] **`BREAST-LESIONS-USG`** (TCIA — BrEaST Dataset) — Breast ultrasound DICOMs explicitly preserving `SequenceOfUltrasoundRegions` `(0018,6011)`.
+- [x] **`B-MODE-AND-CEUS-LIVER`** (TCIA/IDC — **primary DICOM ultrasound target**) — Downloaded bounded representative series `LiverUS-107` via `idc-index` into `data/raw/dicom/B-MODE-AND-CEUS-LIVER/LiverUS-107/` (3 multi-frame GE Healthcare `US` `.dcm`, 247.7 MB, 3/3 with `(0018,6011)` `SequenceOfUltrasoundRegions` & Private Tags). Do **not** download full 272 GB collection.
   - **License:** CC BY 4.0 | **Portal:** https://www.cancerimagingarchive.net/
-- [ ] **`B-MODE-AND-CEUS-LIVER`** (TCIA) — Single-frame and multi-frame cine-loop ultrasound DICOMs.
-  - **License:** CC BY 4.0 | **Portal:** https://www.cancerimagingarchive.net/
+- [ ] ~~`BREAST-LESIONS-USG`~~ — **Correction:** distributed on TCIA as **PNG + XLSX only** (no `.dcm` files or `(0018,6011)` DICOM headers). Do **not** use as a DICOM ultrasound benchmark; use `B-MODE-AND-CEUS-LIVER` above instead.
 - [ ] **`pydicom-data`** (PyPI / `pydicom`) — Official `pydicom` test DICOMs (JPEG/JPEG2000/RLE compressed, multi-frame, overlays, private tags).
   - **License:** MIT | **Docs:** https://pydicom.org/ | **Demo safe:** Yes
 
@@ -36,10 +35,10 @@ data/
 
 ### B. Clean Base Images & Lung Masks (`data/raw/cxr/`)
 
-- [ ] **`NIH ChestX-ray14`** (NIH Clinical Center) — 112,120 frontal CXRs; download a clean subset to overlay **≥ 1,000 synthetic Vietnamese PHI spans** (`data/eval/`) and build public demo samples (`data/synthetic_demo/`). Does not bundle native lung masks.
+- [x] **`NIH ChestX-ray14`** (NIH Clinical Center) — Downloaded `images_001` subset locally to `data/raw/images_001_nih/images/` (4,999 frontal CXR `.png`, CC0 / NIH open-access). Does not bundle native lung masks.
   - **License:** NIH Clinical Center open-access / CC0 (cite NIH) | **Box:** https://nihcc.app.box.com/v/ChestXray-NIHCC (also on Google Cloud Public Datasets) | **Demo safe:** Yes
-- [ ] **`NLM-MontgomeryCXRSet`** (U.S. NLM / NIH) — 138 PA CXRs with **manual left/right lung masks** (`ManualMask/`) for computing **Anatomical False Redaction Rate** (central lung overlap check).
-  - **License:** U.S. Gov Public Domain / Open Research | **Directory:** https://data.lhncbc.nlm.nih.gov/public/Tuberculosis-Chest-X-ray-Datasets/Montgomery-County-CXR-Set/MontgomerySet/ | **Note:** automated Python `urllib` returned HTTP 403; download via browser into `data/raw/cxr/MontgomerySet/` (legacy `openi.nlm.nih.gov` zip returned HTML error).
+- [x] **`NLM-MontgomeryCXRSet`** (U.S. NLM / NIH) — Downloaded locally to `data/raw/NLM-MontgomeryCXRSet/MontgomerySet/` (138/138 matched PA CXR + `leftMask`/`rightMask` pairs verified).
+  - **License:** U.S. Gov Public Domain / Open Research | **Directory:** https://data.lhncbc.nlm.nih.gov/public/Tuberculosis-Chest-X-ray-Datasets/Montgomery-County-CXR-Set/MontgomerySet/ | **Note:** automated Python `urllib` returned HTTP 403; downloaded via browser.
 - [ ] **`NLM Shenzhen CXR Set`** (U.S. NLM / NIH, optional extra PA CXRs) — ~662 PA CXRs from the same NLM index above.
   - **License:** U.S. Gov Public Domain / Open Research | **Index:** https://lhncbc.nlm.nih.gov/LHC-downloads/downloads.html#tuberculosis-image-data-sets
 
