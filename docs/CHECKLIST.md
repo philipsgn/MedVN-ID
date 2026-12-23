@@ -46,7 +46,7 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 - [ ] `api/` — FastAPI backend (in-memory processing, 15-min auto-delete TTL)
 - [ ] `ui/` — Streamlit views: Compliance Diff Inspector, Benchmark Report, Quarantine Queue
 - [ ] `worker/` — Celery + Redis async queue tasks
-- [ ] `benchmarks/` — Synthetic burn-in generator (≥ 1,000 PHI samples), `dicom-anonymizer` & `deid` runners, ablation scripts, Clopper-Pearson 95% CI reporting
+- [x] `benchmarks/` — Clopper-Pearson 95% CI metrics, disjoint Vietnamese synthetic burn-in generator, real `dicom-anonymizer`/`deid` runners, Montgomery fetcher, smoke runner (full ≥ 1,000-span eval pending dataset download)
 - [x] `tests/` — Core unit & integration tests (31 synthetic tests: foundation, HMAC, date-shift, UID, VR/length bounds, whitelist, pixel ROI/multi-frame, validation, fail-closed quarantine; compressed codecs & DB audit tests pending)
 - [ ] `Dockerfile`, `docker-compose.yml` (one-command stack: API, UI, Celery, Redis, MinIO, PostgreSQL)
 - [x] `.github/workflows/ci.yml` — Automated pytest, ruff, mypy, and `< 8 KB` doc checks

@@ -39,7 +39,7 @@ data/
 - [ ] **`NIH ChestX-ray14`** (NIH Clinical Center) — 112,120 frontal CXRs; download a clean subset to overlay **≥ 1,000 synthetic Vietnamese PHI spans** (`data/eval/`) and build public demo samples (`data/synthetic_demo/`). Does not bundle native lung masks.
   - **License:** NIH Clinical Center open-access / CC0 (cite NIH) | **Box:** https://nihcc.app.box.com/v/ChestXray-NIHCC (also on Google Cloud Public Datasets) | **Demo safe:** Yes
 - [ ] **`NLM-MontgomeryCXRSet`** (U.S. NLM / NIH) — 138 PA CXRs with **manual left/right lung masks** (`ManualMask/`) for computing **Anatomical False Redaction Rate** (central lung overlap check).
-  - **License:** U.S. Gov Public Domain / Open Research | **Zip:** https://openi.nlm.nih.gov/imgs/collections/NLM-MontgomeryCXRSet.zip | **Index:** https://lhncbc.nlm.nih.gov/LHC-downloads/downloads.html#tuberculosis-image-data-sets
+  - **License:** U.S. Gov Public Domain / Open Research | **Directory:** https://data.lhncbc.nlm.nih.gov/public/Tuberculosis-Chest-X-ray-Datasets/Montgomery-County-CXR-Set/MontgomerySet/ | **Note:** automated Python `urllib` returned HTTP 403; download via browser into `data/raw/cxr/MontgomerySet/` (legacy `openi.nlm.nih.gov` zip returned HTML error).
 - [ ] **`NLM Shenzhen CXR Set`** (U.S. NLM / NIH, optional extra PA CXRs) — ~662 PA CXRs from the same NLM index above.
   - **License:** U.S. Gov Public Domain / Open Research | **Index:** https://lhncbc.nlm.nih.gov/LHC-downloads/downloads.html#tuberculosis-image-data-sets
 
@@ -57,9 +57,9 @@ data/
 ### E. Official Validators, Real Baselines & Offline OCR/Codec Packages
 
 - [ ] **`dicom3tools` (`dciodvfy`)** by David Clunie — Stage 4 DICOM standard structural validator (`https://www.dclunie.com/dicom3tools.html`).
-- [ ] **`dicom-anonymizer`** (KitwareMedical, PyPI) — Real baseline #3 (`https://github.com/KitwareMedical/dicom-anonymizer`). Record exact version & config.
-- [ ] **`deid`** (`pydicom/deid`, PyPI) — Real baseline #4 (`https://github.com/pydicom/deid`). Record exact version & recipe.
-- [ ] **`rapidocr-onnxruntime`** and/or **PaddleOCR** Vietnamese weights (cached offline for reproducible CPU benchmarks).
+- [x] **`dicom-anonymizer`** (KitwareMedical, PyPI `2.1.0`) — Real baseline #3 (`https://github.com/KitwareMedical/dicom-anonymizer`). Executed in `benchmarks/baselines.py`.
+- [x] **`deid`** (`pydicom/deid`, PyPI `0.4.13`) — Real baseline #4 (`https://github.com/pydicom/deid`). Executed in `benchmarks/baselines.py`.
+- [x] **`rapidocr-onnxruntime`** (`1.4.4`) + **`opencv-python-headless`** (`5.1.0.95`) installed locally for Stage 3 CPU OCR (PaddleOCR VN weights optional).
 - [ ] **`pylibjpeg`** (+ JPEG/JPEG-LS/OpenJPEG plugins) and/or **`python-gdcm`** for Stage 4 compressed/multi-frame DICOM handling.
 
 ---
