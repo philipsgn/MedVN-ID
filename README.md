@@ -6,8 +6,21 @@
 
 ## Status
 
-**Phase:** Core Stages 1–6, benchmark framework, FastAPI/Streamlit/C-STORE/Docker stack, and v2 controlled real benchmark completed (see [docs/BENCHMARK_RESULTS.md](docs/BENCHMARK_RESULTS.md): TCIA `Pseudo-PHI` `7,671/7,671` `[99.95%, 100.00%]`, Montgomery `1,000` VN spans `2/1,000` emitted leaks `[0.02%, 0.72%]`, `0/59` central lung hits, `52.8%` quarantine rate).
+**Phase:** Core Stages 1–6, benchmark suite, FastAPI/Streamlit/C-STORE/Celery/PostgreSQL-audit stack, and v3 risk verification completed (see [docs/BENCHMARK_RESULTS.md](docs/BENCHMARK_RESULTS.md)). `docker compose config --quiet` passed; live `docker compose up` remains pending because Docker Desktop daemon was not running on this host.
 See [docs/CHECKLIST.md](docs/CHECKLIST.md) for current completion state.
+
+## Observed Headline Results (`vn_strict_v1@1.0.0`, `seed=42`/`1042`, 4-core CPU)
+
+Zero real patient PHI; no **RSNA CTP** comparison claimed (RSNA CTP was not executed). Full tables, ablations, and failure gallery live in [docs/BENCHMARK_RESULTS.md](docs/BENCHMARK_RESULTS.md).
+
+| Evaluation | Dataset & Unit | Key Metric (Clopper-Pearson 95% CI) | Status |
+| --- | --- | --- | --- |
+| Metadata & Private Tags | `Pseudo-PHI-DICOM-Data` (`n=200` files, `7,671` non-empty tags) | `meddeid_vn_full`: `7,671/7,671` (`[99.95%, 100.00%]`); `deid==0.4.13`: `935/7,671`; `dicom-anonymizer==2.1.0`: `7,671/7,671` | **PASS** |
+| 3D Modality Gate | `CT`/`MR`/`PT` (`n=128` files) | `128/128` rejected (`UNSUPPORTED_MODALITY`) | **PASS** |
+| Pixel Burn-In (Montgomery) | `125` held-out CXRs × `8` VN spans (`n=1,000`) | Emitted leaks `2/1,000` (`0.2%`, `[0.02%, 0.72%]`); `52.8%` quarantine; `0/59` central lung hits | Reported |
+| Pixel Burn-In (NIH CC0) | `125` held-out CXRs × `8` VN spans (`n=1,000`) | Emitted leaks `2/1,000` (`0.2%`, `[0.02%, 0.72%]`); `27.2%` quarantine | Reported |
+| Pooled CXR (`pad=6 px`) | `250` CXRs (`n=2,000` spans; 4/4 leaks = top-right marker collisions) | Emitted leaks `4/2,000` (`0.2%`, `[0.05%, 0.51%]`, `0.01 pp` above `0.50%`) | **NEAR-MISS** |
+| Real Multi-Frame US E2E | `LiverUS-107` (`3` GE `US` DICOMs, `114` frames, `YBR_FULL`) | `3/3` `CLEAN`, `5/5` private elements removed, `2/2` `(0018,6011)` ROIs intact | **PASS** |
 
 ## Central Claim
 

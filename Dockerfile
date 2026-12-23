@@ -13,6 +13,7 @@ COPY profiles ./profiles
 COPY api ./api
 COPY ui ./ui
 COPY listener ./listener
+COPY worker ./worker
 COPY benchmarks ./benchmarks
 
 RUN uv sync --frozen --no-dev --extra ocr --extra service \

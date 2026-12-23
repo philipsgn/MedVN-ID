@@ -25,7 +25,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `api/app.py` (FastAPI in-memory 15-min TTL store, `/health`, `/deidentify`, `/cases/{id}/download`, `/quarantine`, `/quarantine/{id}/review`, `/benchmark/latest`).
   - `ui/app.py` (Streamlit 3 screens: Compliance Diff Inspector, Benchmark Report, Quarantine Queue + disclaimer banner).
   - `listener/cstore_server.py` (`pynetdicom` C-STORE SCP enforcing fail-closed audit-before-emit).
-  - `Dockerfile` & `docker-compose.yml` (`api`, `ui`, `postgres`, `redis`, `minio`; env-driven secrets only).
+  - `Dockerfile` & `docker-compose.yml` (`api`, `worker`, `ui`, `postgres`, `redis`, `minio`; optional `.env` `required: false`; `docker compose config --quiet` passed, live `docker compose up` pending Docker daemon).
+  - `src/meddeid_vn/audit.py` (`PostgresAuditSink` with credential-free `AuditWriteError` and `build_audit_sink_from_env`), `worker/tasks.py` (Celery + Redis JSON-only async tasks), and `tests/test_worker_pg_audit.py` (5 unit/eager tests).
   - `tests/test_service_listener.py` (5 FastAPI TTL/quarantine + C-STORE handler tests).
 - **Full v1 → v2 benchmark & v3 risk verification (`docs/BENCHMARK_RESULTS.md`):**
   - `benchmarks/run_full_benchmark.py`, `benchmarks/fetch_idc_ultrasound.py`, & `benchmarks/verify_risk_profile.py` (separate `quarantine`/`leak` gallery caps, `leak_details`, independent `NIH images_001` 1,000-span check, and `LiverUS-107` E2E multi-frame check).

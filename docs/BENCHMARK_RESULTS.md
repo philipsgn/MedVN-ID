@@ -74,4 +74,4 @@ Full Stages 1–5 executed with `RapidOcrAdapter` (`run_dciodvfy=False`, synthet
 | Pixel PHI leak 95% upper bound | **NEAR-MISS** | Pooled `4/2,000` (`[0.05%, 0.51%]`, `0.01 pp` over `0.50%`); all 4 on marker collisions |
 | Manual quarantine workload | **MODERATE** | `27.2%` on NIH, `52.8%` on Montgomery (real hospital stamps) |
 | Dataset sufficiency | **SUFFICIENT** | **No extra downloads required** (`Montgomery`, `Pseudo-PHI`, `NIH`, `LiverUS-107`) |
-| Unverified infra / tools | **OPEN** | `docker compose up`, `dciodvfy` binary, `worker/` Celery, PG audit sink, `codex-verify` (out of credits) |
+| Unverified infra / tools | **OPEN** | `docker compose config --quiet` passed, but Docker Desktop daemon was stopped (`docker compose up` not run); `dciodvfy` binary and `codex-verify` (out of credits) not run. `worker/` Celery + `PostgresAuditSink` unit-tested with fakes/eager mode. |

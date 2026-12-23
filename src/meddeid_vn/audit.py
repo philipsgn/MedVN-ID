@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import importlib
+import os
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydicom import dcmread, dcmwrite
@@ -27,6 +30,32 @@ class AuditSink(Protocol):
     def write_records(self, records: Sequence[AuditRecord]) -> None: ...
 
 
+AUDIT_TABLE_DDL = """
+CREATE TABLE IF NOT EXISTS meddeid_audit_log (
+    id BIGSERIAL PRIMARY KEY,
+    timestamp_utc TIMESTAMPTZ NOT NULL,
+    action TEXT NOT NULL,
+    tag_category TEXT NOT NULL,
+    hashed_case_id TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    quarantine_reason TEXT,
+    profile_version TEXT NOT NULL
+)
+""".strip()
+
+_AUDIT_INSERT_SQL = """
+INSERT INTO meddeid_audit_log (
+    timestamp_utc,
+    action,
+    tag_category,
+    hashed_case_id,
+    outcome,
+    quarantine_reason,
+    profile_version
+) VALUES (%s, %s, %s, %s, %s, %s, %s)
+""".strip()
+
+
 class JsonlAuditSink:
     """Append-only JSONL audit sink writing structured PHI-free AuditRecord rows."""
 
@@ -38,6 +67,77 @@ class JsonlAuditSink:
         with self._path.open("a", encoding="utf-8") as handle:
             for record in records:
                 handle.write(record.model_dump_json() + "\n")
+
+
+class PostgresAuditSink:
+    """PostgreSQL audit sink storing strictly PHI-free AuditRecord rows."""
+
+    def __init__(
+        self,
+        dsn: str,
+        connection_factory: Callable[[str], Any] | None = None,
+        auto_ensure_schema: bool = True,
+    ) -> None:
+        clean_dsn = dsn.strip()
+        if not clean_dsn:
+            raise ValueError("PostgreSQL DSN must not be empty")
+        self._dsn = clean_dsn
+        self._connection_factory = connection_factory
+        self._auto_ensure_schema = auto_ensure_schema
+        self._schema_ready = False
+
+    def _connect(self) -> Any:
+        if self._connection_factory is not None:
+            return self._connection_factory(self._dsn)
+        psycopg_mod = importlib.import_module("psycopg")
+        return psycopg_mod.connect(self._dsn)
+
+    def write_records(self, records: Sequence[AuditRecord]) -> None:
+        if not records:
+            return
+        now_utc = datetime.now(UTC)
+        try:
+            with self._connect() as conn:
+                ensure_now = self._auto_ensure_schema and not self._schema_ready
+                with conn.cursor() as cur:
+                    if ensure_now:
+                        cur.execute(AUDIT_TABLE_DDL)
+                    for record in records:
+                        reason_val = (
+                            record.quarantine_reason.value
+                            if record.quarantine_reason is not None
+                            else None
+                        )
+                        cur.execute(
+                            _AUDIT_INSERT_SQL,
+                            (
+                                now_utc,
+                                record.action,
+                                record.tag_category,
+                                record.hashed_case_id,
+                                record.outcome.value,
+                                reason_val,
+                                record.profile_version,
+                            ),
+                        )
+                conn.commit()
+                if ensure_now:
+                    self._schema_ready = True
+        except Exception:
+            # Never echo DSN credentials or exception payloads carrying connection info.
+            raise AuditWriteError("PostgreSQL audit write failed") from None
+
+
+def build_audit_sink_from_env(
+    fallback_jsonl_path: Path | str,
+    env: Mapping[str, str] | None = None,
+) -> AuditSink:
+    """Return PostgresAuditSink when MEDDEID_DATABASE_URL is set, else JsonlAuditSink."""
+    mapping = env if env is not None else os.environ
+    dsn = mapping.get("MEDDEID_DATABASE_URL", "").strip()
+    if dsn:
+        return PostgresAuditSink(dsn)
+    return JsonlAuditSink(fallback_jsonl_path)
 
 
 class BatchSummary(BaseModel):

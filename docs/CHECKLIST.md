@@ -41,15 +41,15 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 - [x] `src/meddeid_vn/pixel.py` — ROI detection (US `0018,6011`, CXR border/strict), Vietnamese PHI regex + pluggable `OcrEngine`/lazy `RapidOcrAdapter`, safe-mode redaction, 2nd-pass OCR verification
 - [x] `src/meddeid_vn/validate.py` — In-memory `dcmwrite`/`dcmread` round-trip, pixel shape/dtype, photometric, transfer syntax, markers & optional `dciodvfy` hook
 - [x] `src/meddeid_vn/quarantine.py` — Fail-closed decision gate, 2D modality guard, and end-to-end Stages 1–5 orchestrator (DB review queue persistence pending)
-- [x] `src/meddeid_vn/audit.py` — PHI-free `AuditSink` / `JsonlAuditSink`, fail-closed `process_dicom_file`, and batch summary exporter (PostgreSQL sink pending in service stack)
+- [x] `src/meddeid_vn/audit.py` — PHI-free `AuditSink` / `JsonlAuditSink` / `PostgresAuditSink`, `build_audit_sink_from_env`, fail-closed `process_dicom_file`, and batch summary exporter
 - [x] `src/meddeid_vn/cli.py` — Batch CLI (`check-profile`, `run --ocr {rapidocr,noop}`)
 - [x] `listener/` — `pynetdicom` C-STORE receiver, fail-closed Stages 1–6 audit-before-emit, hashed filenames (`listener/cstore_server.py`)
 - [x] `api/` — FastAPI backend (in-memory processing, 15-min auto-delete TTL, quarantine review, benchmark JSON)
 - [x] `ui/` — Streamlit 3 views: Compliance Diff Inspector, Benchmark Report, Quarantine Queue
-- [ ] `worker/` — Celery + Redis async queue tasks
+- [x] `worker/` — Celery + Redis async queue tasks (`worker/tasks.py`, JSON-only, fail-closed)
 - [x] `benchmarks/` — Clopper-Pearson 95% CI metrics, disjoint Vietnamese synthetic burn-in (non-overlapping slots), real `dicom-anonymizer`/`deid` runners, IDC ultrasound fetcher, full 200-DICOM + 1,000-span runner (`docs/BENCHMARK_RESULTS.md`)
-- [x] `tests/` — Core unit & integration tests (47 synthetic + public DICOM tests: foundation, HMAC/UID/date-shift, whitelist, pixel ROI/multi-frame, real `RapidOCR`, validation, fail-closed quarantine, baselines, FastAPI TTL, C-STORE)
-- [x] `Dockerfile`, `docker-compose.yml` (one-command stack: API, UI, Redis, MinIO, PostgreSQL; Celery worker pending)
+- [x] `tests/` — Core unit & integration tests (53 synthetic + public DICOM tests: foundation, HMAC/UID/date-shift, whitelist, pixel ROI/multi-frame, real `RapidOCR`, validation, fail-closed quarantine, baselines, FastAPI TTL, C-STORE, Celery worker & `PostgresAuditSink`)
+- [x] `Dockerfile`, `docker-compose.yml` (one-command stack: API, worker, UI, Redis, MinIO, PostgreSQL; `docker compose config --quiet` passed; live `docker compose up` pending Docker Desktop daemon)
 - [x] `.github/workflows/ci.yml` — Automated pytest, ruff, mypy, and `< 8 KB` doc checks
 
 ## D. Portfolio Quality & Release Gates
