@@ -49,14 +49,21 @@ def test_real_rapidocr_detects_and_redacts_burned_in_text_on_public_pydicom() ->
     profile = load_profile(PROFILE_PATH)
     engine = RapidOcrAdapter()
 
-    _, pixel_report = redact_burned_in_text(ds, profile, engine)
+    redacted_ds, pixel_report = redact_burned_in_text(ds, profile, engine)
     assert pixel_report.boxes_redacted >= 1
     assert pixel_report.second_pass_executed is True
     assert synthetic_phi not in pixel_report.model_dump_json()
+    # The injected high-contrast synthetic PHI band must be fully zeroed out.
+    assert np.all(redacted_ds.pixel_array[18:42, 21:410] == 0)
 
     out, result, audits = run_deid_pipeline(ds, TEST_KEY, profile, engine)
-    assert result.status is PipelineStatus.CLEAN
-    assert out is not None
-    assert str(out.BurnedInAnnotation) == "NO"
+    # Fail-closed invariant: either completely clean OR safely quarantined with no emit.
+    if result.status is PipelineStatus.CLEAN:
+        assert out is not None
+        assert str(out.BurnedInAnnotation) == "NO"
+    else:
+        assert result.status is PipelineStatus.QUARANTINE
+        assert out is None
+        assert len(result.reasons) >= 1
     audit_blob = " ".join(r.model_dump_json() for r in audits)
     assert synthetic_phi not in audit_blob

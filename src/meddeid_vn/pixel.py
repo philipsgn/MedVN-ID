@@ -239,6 +239,7 @@ def redact_burned_in_text(
     rois = compute_active_rois(out, height=height, width=width, strict_full_image=strict_full_image)
     report.rois_checked = len(rois)
     threshold = profile.quarantine.ocr_confidence_threshold
+    pad = profile.quarantine.redaction_padding_px
     matched_categories: set[str] = set()
 
     for frame in frames:
@@ -255,7 +256,14 @@ def redact_burned_in_text(
             matched_categories.update(match_vietnamese_phi_patterns(det.text))
             if det.confidence < threshold:
                 _append_unique(report.quarantine_reasons, QuarantineReason.LOW_OCR_CONFIDENCE)
-            clipped = _clamp_box(det.box.x0, det.box.y0, det.box.x1, det.box.y1, width, height)
+            clipped = _clamp_box(
+                det.box.x0 - pad,
+                det.box.y0 - pad,
+                det.box.x1 + pad,
+                det.box.y1 + pad,
+                width,
+                height,
+            )
             if clipped is not None:
                 frame[clipped.y0 : clipped.y1, clipped.x0 : clipped.x1] = 0
                 report.boxes_redacted += 1

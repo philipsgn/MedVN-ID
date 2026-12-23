@@ -90,6 +90,17 @@ def _collect_pseudo_phi_sample(root: Path, n_3d: int = 128) -> tuple[list[Datase
     return sample, dict(sorted(mod_counts.items()))
 
 
+def _is_non_empty(ds: Dataset, tag: BaseTag) -> bool:
+    if tag not in ds:
+        return False
+    val: Any = ds[tag].value
+    if val in ("", b"", None):
+        return False
+    if ds[tag].VR == "SQ":
+        return len(val) > 0
+    return True
+
+
 def _run_metadata_benchmark(
     sample: list[Dataset],
     profile: ProfileConfig,
@@ -123,8 +134,11 @@ def _run_metadata_benchmark(
         removed_priv = total_priv = 0
         tool_errors = 0
         for ds in sample:
-            present_std = [t for t in std_tags if t in ds]
-            present_priv = [elem.tag for elem in ds if elem.tag.is_private]
+            # Exclude tags that were already empty in the source TCIA header.
+            present_std = [t for t in std_tags if _is_non_empty(ds, t)]
+            present_priv = [
+                elem.tag for elem in ds if elem.tag.is_private and _is_non_empty(ds, elem.tag)
+            ]
             try:
                 processed = fn(ds)
             except Exception:
@@ -209,6 +223,9 @@ def _run_pixel_benchmark(
 ) -> dict[str, Any]:
     pairs = _load_heldout_montgomery(MONTGOMERY_ROOT)[:max_images]
     engine = RapidOcrAdapter()
+    gallery_dir = OUT_DIR / "failure_gallery"
+    gallery_dir.mkdir(parents=True, exist_ok=True)
+    gallery_saved = 0
     print(f"[Pixel] Evaluating {len(pairs)} CXRs x {spans_per_image} spans...", flush=True)
 
     total_spans = 0
@@ -257,11 +274,21 @@ def _run_pixel_benchmark(
             full_quarantined += 1
             for r in pix_rep.quarantine_reasons:
                 full_reasons[r.value] += 1
+            if gallery_saved < 6:
+                pair_img = np.concatenate([orig_arr, red_ds.pixel_array], axis=1)
+                Image.fromarray(pair_img, mode="L").save(
+                    gallery_dir / f"quarantine_{idx:03d}.png"
+                )
+                gallery_saved += 1
         else:
             full_passed += 1
             full_emitted_redacted += cov
             full_emitted_spans += tot
             full_emitted_leaked += tot - cov
+            if cov < tot and gallery_saved < 6:
+                pair_img = np.concatenate([orig_arr, red_ds.pixel_array], axis=1)
+                Image.fromarray(pair_img, mode="L").save(gallery_dir / f"leak_{idx:03d}.png")
+                gallery_saved += 1
             rate, c_hit = compute_anatomical_false_redaction(red_mask, lung_mask)
             false_red_rates.append(rate)
             if c_hit:
@@ -304,6 +331,7 @@ def _run_pixel_benchmark(
         },
         "elapsed_seconds_total": elapsed,
         "cases_per_minute_cpu_single_pass_est": (len(pairs) / elapsed) * 60.0,
+        "failure_gallery_saved": gallery_saved,
     }
 
 

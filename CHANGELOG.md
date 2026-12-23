@@ -29,7 +29,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `tests/test_service_listener.py` (5 FastAPI TTL/quarantine + C-STORE handler tests).
 - **Full v1 real benchmark (`docs/BENCHMARK_RESULTS.md`):**
   - `benchmarks/run_full_benchmark.py` & `benchmarks/fetch_idc_ultrasound.py` (bounded 247.7 MB `LiverUS-107` GE US multi-frame DICOMs with `(0018,6011)`).
-  - Measured `Pseudo-PHI-DICOM-Data` (`n=200`, `8,020` tags: `meddeid_vn_full` `8,020/8,020` `[99.95%, 100.00%]` in `0.6s`, Stage 5 blocked `128/128` 3D files) and `NLM-MontgomeryCXRSet` (`125` held-out CXRs × `8` VN spans = `1,000` spans: `0/59` central lung hits, `52.8%` quarantine rate, honest miss `38/1,000` `[2.70%, 5.18%]` emitted leaks vs `≤ 0.5%` target).
+  - Measured v1 → v2 controlled progression (`redaction_padding_px=6`, non-empty Part A denominator `7,671` tags, `failure_gallery/`): `meddeid_vn_full` `7,671/7,671` `[99.95%, 100.00%]`, Stage 5 blocked `128/128` 3D files, Montgomery `1,000` VN spans emitted leaks dropped **`38/1,000` (`3.8%`) → `2/1,000` (`0.2%`, 95% CI `[0.02%, 0.72%]`)**, `0/59` central lung hits, `52.8%` quarantine rate.
 
 ### Changed
 - Closed AI workflow feedback loop (`Read-First -> Plan -> TDD -> Verify -> Codex -> [Bug? Fix] -> Doc-Sync -> Commit -> Loop Back`).

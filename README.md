@@ -6,7 +6,7 @@
 
 ## Status
 
-**Phase:** Core Stages 1–6, benchmark framework, FastAPI/Streamlit/C-STORE/Docker stack, and v1 real benchmark completed (see [docs/BENCHMARK_RESULTS.md](docs/BENCHMARK_RESULTS.md); v2 pixel-OCR tuning & failure gallery pending).
+**Phase:** Core Stages 1–6, benchmark framework, FastAPI/Streamlit/C-STORE/Docker stack, and v2 controlled real benchmark completed (see [docs/BENCHMARK_RESULTS.md](docs/BENCHMARK_RESULTS.md): TCIA `Pseudo-PHI` `7,671/7,671` `[99.95%, 100.00%]`, Montgomery `1,000` VN spans `2/1,000` emitted leaks `[0.02%, 0.72%]`, `0/59` central lung hits, `52.8%` quarantine rate).
 See [docs/CHECKLIST.md](docs/CHECKLIST.md) for current completion state.
 
 ## Central Claim

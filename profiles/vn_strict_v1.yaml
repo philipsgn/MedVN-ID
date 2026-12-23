@@ -64,3 +64,4 @@ quarantine:
   ocr_confidence_threshold: 0.75
   require_second_pass_ocr: true
   quarantine_on_unknown_review_tag: true
+  redaction_padding_px: 6

@@ -61,6 +61,7 @@ class QuarantineConfig(BaseModel):
     ocr_confidence_threshold: float = Field(ge=0.0, le=1.0)
     require_second_pass_ocr: bool
     quarantine_on_unknown_review_tag: bool
+    redaction_padding_px: int = Field(default=6, ge=0, le=32)
 
 
 class ProfileConfig(BaseModel):

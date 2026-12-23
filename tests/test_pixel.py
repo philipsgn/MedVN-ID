@@ -195,3 +195,21 @@ def test_multiframe_pixel_redaction_preserves_shape_and_dtype() -> None:
     assert report.frames_processed == 2
     assert report.boxes_redacted == 2
     assert report.quarantine_reasons == []
+
+
+def test_redaction_padding_expands_box_for_diacritics() -> None:
+    profile = load_profile(PROFILE_PATH)
+    ds = _make_2d_dicom(modality="CR", array=np.full((100, 100), 200, dtype=np.uint8))
+    det = OcrDetection(
+        box=BoundingBox(x0=20, y0=6, x1=30, y1=10),
+        text="SYNTH DIACRITIC",
+        confidence=0.95,
+    )
+    out, report = redact_burned_in_text(ds, profile, _StubOcrEngine([det], []))
+    arr = out.pixel_array
+    pad = profile.quarantine.redaction_padding_px
+    assert pad == 6
+    # Expanded vertically by +-6 px (clamped at 0..16) and horizontally 14..36.
+    assert np.all(arr[0 : 10 + pad, 20 - pad : 30 + pad] == 0)
+    assert arr[50, 50] == 200
+    assert report.quarantine_reasons == []
