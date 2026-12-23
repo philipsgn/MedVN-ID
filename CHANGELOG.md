@@ -22,7 +22,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `baselines.py` (executed `no_op`, `ps315_basic`, `dicom-anonymizer==2.1.0`, `deid==0.4.13`, `meddeid_vn_full`, and `meddeid_vn_no_private_strip`).
   - `fetch_datasets.py` (official NLM Montgomery directory fetcher + SHA-256 manifest) & `run_benchmark.py` (Markdown + JSON report).
 - **Service stack & Web Platform (`web/`, `ADR-007`):**
-  - Replaced legacy Streamlit `ui/` with a Vite + React 18 + TypeScript + Tailwind CSS v4 SPA (4 views: Overview, De-ID Studio with before/after comparison slider, Benchmarks with Clopper-Pearson 95% CI, Quarantine Queue) + `web/Dockerfile` & `web/nginx.conf`. Removed `streamlit` from `pyproject.toml` and `uv.lock`.
+  - Replaced legacy Streamlit `ui/` with a Vite + React 18 + TypeScript + Tailwind CSS v4 SPA (4 views: Overview, De-ID Studio with before/after comparison slider, Benchmarks with Clopper-Pearson 95% CI, Quarantine Queue) + `web/Dockerfile`, `web/nginx.conf`, & Windows `start_local.bat` launcher. Removed `streamlit` from `pyproject.toml` and `uv.lock`.
   - `api/app.py` (FastAPI in-memory 15-min TTL store, CORS, `/health`, `/deidentify`, `/demo/synthetic`, `/cases/{id}/preview/{stage}`, `/cases/{id}/download`, `/quarantine`, `/quarantine/{id}/review`, `/benchmark/latest` with `risk_verification`).
   - `listener/cstore_server.py` (`pynetdicom` C-STORE SCP enforcing fail-closed audit-before-emit).
   - `Dockerfile` & `docker-compose.yml` (`api`, `worker`, `web`, `postgres`, `redis`, `minio`; optional `.env` `required: false`; `docker compose config --quiet` passed, live `docker compose up` deferred until release).

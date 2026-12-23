@@ -6,7 +6,7 @@
 
 ## Status
 
-**Phase:** Core Stages 1–6, benchmark suite, FastAPI + Vite/React/TS Web Platform (`web/`), C-STORE, Celery/PostgreSQL-audit stack, and v3 risk verification completed (see [docs/BENCHMARK_RESULTS.md](docs/BENCHMARK_RESULTS.md)). `docker compose config --quiet` passed; live `docker compose up` deferred until final release.
+**Phase:** Core Stages 1–6, benchmark suite, FastAPI + Vite/React/TS Web Platform (`web/`), C-STORE, Celery/PostgreSQL-audit stack, and v3 risk verification completed (see [docs/BENCHMARK_RESULTS.md](docs/BENCHMARK_RESULTS.md)). `docker compose config --quiet` passed; live `docker compose up` deferred until final release. On Windows local dev, run `.\start_local.bat` to launch FastAPI (`:8000`) and the web console (`:5173`) on synthetic demo data.
 See [docs/CHECKLIST.md](docs/CHECKLIST.md) for current completion state.
 
 ## Observed Headline Results (`vn_strict_v1@1.0.0`, `seed=42`/`1042`, 4-core CPU)
