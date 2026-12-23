@@ -42,7 +42,7 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-    UI["Streamlit Demo<br/>(synthetic only)"] --> API["FastAPI<br/>(in-memory, 15m TTL)"]
+    UI["Web Platform (web/)<br/>Vite + React + TS"] --> API["FastAPI<br/>(in-memory, 15m TTL)"]
     SC["PACS / Modality"] --> LST["pynetdicom C-STORE<br/>Listener"]
     CLI["Batch CLI"] --> QRY["Celery + Redis<br/>Job Queue"]
     API --> CORE["MedDeID-VN Core<br/>(Stages 1-5)"]
@@ -53,14 +53,15 @@ flowchart LR
     CORE --> PG["PostgreSQL<br/>PHI-Free Audit Log"]
 ```
 
-- **Packaging:** One-command `docker-compose.yml` running core API, Streamlit UI, Celery worker, Redis, MinIO, and PostgreSQL.
+- **Packaging:** One-command `docker-compose.yml` running FastAPI, React/Nginx web platform (`web/`), Celery worker, Redis, MinIO, and PostgreSQL (`ADR-007`).
 - **Public Demo Safety:** Strictly in-memory processing with 15-minute auto-delete TTL; synthetic/redistributable data only.
 
-### Planned Streamlit Views (3 Screens)
+### Web Platform Views (`web/`, 4 Screens)
 
-1. **Compliance Diff Inspector:** Side-by-side hashed tags and date shift `k`, dropped Private/Overlay list, before/after pixel redaction view, and quarantine status + reason code.
-2. **Benchmark Report:** Recall, leak rate (with Clopper-Pearson 95% CI upper bound), anatomical false redaction, and quarantine rate across baselines & ablations, plus failure-case gallery.
-3. **Quarantine Queue:** Manual review workflow for held synthetic demo cases (approve/reject with reason code, logged PHI-free).
+1. **Overview:** 6-stage fail-closed pipeline architecture and live KPI summary cards (`Pseudo-PHI`, pooled CXR 95% CI, lung safety, `LiverUS-107`).
+2. **De-ID Studio (Compliance Diff Inspector):** Drag-and-drop `.dcm` upload, 1-click synthetic Vietnamese phantom demo, interactive before/after pixel slider, hashed IDs, date shift `k`, dropped Private/Total tags, and quarantine reason codes.
+3. **Benchmarks:** Metadata baselines, pixel v3 progression (`Montgomery`, `NIH`, pooled `2,000`-span Clopper-Pearson 95% CI), and real `LiverUS-107` multi-frame US results (explicitly notes RSNA CTP was not run).
+4. **Quarantine Queue:** Manual review workflow for held cases (approve/reject with reason code, logged PHI-free).
 
 ---
 

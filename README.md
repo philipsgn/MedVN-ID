@@ -6,7 +6,7 @@
 
 ## Status
 
-**Phase:** Core Stages 1–6, benchmark suite, FastAPI/Streamlit/C-STORE/Celery/PostgreSQL-audit stack, and v3 risk verification completed (see [docs/BENCHMARK_RESULTS.md](docs/BENCHMARK_RESULTS.md)). `docker compose config --quiet` passed; live `docker compose up` remains pending because Docker Desktop daemon was not running on this host.
+**Phase:** Core Stages 1–6, benchmark suite, FastAPI + Vite/React/TS Web Platform (`web/`), C-STORE, Celery/PostgreSQL-audit stack, and v3 risk verification completed (see [docs/BENCHMARK_RESULTS.md](docs/BENCHMARK_RESULTS.md)). `docker compose config --quiet` passed; live `docker compose up` deferred until final release.
 See [docs/CHECKLIST.md](docs/CHECKLIST.md) for current completion state.
 
 ## Observed Headline Results (`vn_strict_v1@1.0.0`, `seed=42`/`1042`, 4-core CPU)
@@ -80,7 +80,7 @@ Detailed stage contracts, UI screens, and AI engineering workflows live in [docs
 - **Core Library & CLI:** Python, `pydicom`, `pylibjpeg`/`gdcm` (compressed & multi-frame DICOM)
 - **Burn-in OCR:** RapidOCR or PaddleOCR (tuned for Vietnamese diacritics) + regex (Name, DOB, CCCD, thẻ BHYT)
 - **DICOM Listener:** `pynetdicom` (C-STORE receiver & forwarder)
-- **API & Web Demo:** FastAPI + Streamlit (in-memory processing, 15-min auto-delete TTL, synthetic demo data only)
+- **API & Web Platform:** FastAPI + Vite/React/TypeScript/Tailwind (`web/`, replacing Streamlit per `ADR-007`; in-memory 15-min TTL, synthetic demo only)
 - **Queue, Storage & Audit:** Celery + Redis, MinIO, PostgreSQL (PHI-free audit log)
 - **Packaging & QA:** Docker Compose (single-command run), `pytest`, GitHub Actions CI, `dciodvfy` or equivalent structural validation
 

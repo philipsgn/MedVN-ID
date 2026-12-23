@@ -29,7 +29,7 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 - [x] `docs/BENCHMARK_RESULTS.md` — Observed v1 → v2 → v3 benchmark + risk verification (200 TCIA DICOMs, Montgomery + NIH 2,000 VN spans, `LiverUS-107` E2E multi-frame)
 - [x] `docs/DATASET_CHECKLIST.md` — Dataset, font, mask, and baseline tool download checklist
 - [x] `docs/DATA_AND_COMPLIANCE.md` — Data statement, licensing, Nghị định 13/2023/NĐ-CP wording, limitations
-- [x] `docs/DECISIONS.md` — Architecture Decision Records (`ADR-001` to `ADR-006`)
+- [x] `docs/DECISIONS.md` — Architecture Decision Records (`ADR-001` to `ADR-007`)
 - [x] `docs/BUG_LOG.md` — Living bug-fix root-cause & doc-sync ledger
 
 ## C. Implementation & Infrastructure Deliverables (Pending)
@@ -44,12 +44,12 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 - [x] `src/meddeid_vn/audit.py` — PHI-free `AuditSink` / `JsonlAuditSink` / `PostgresAuditSink`, `build_audit_sink_from_env`, fail-closed `process_dicom_file`, and batch summary exporter
 - [x] `src/meddeid_vn/cli.py` — Batch CLI (`check-profile`, `run --ocr {rapidocr,noop}`)
 - [x] `listener/` — `pynetdicom` C-STORE receiver, fail-closed Stages 1–6 audit-before-emit, hashed filenames (`listener/cstore_server.py`)
-- [x] `api/` — FastAPI backend (in-memory processing, 15-min auto-delete TTL, quarantine review, benchmark JSON)
-- [x] `ui/` — Streamlit 3 views: Compliance Diff Inspector, Benchmark Report, Quarantine Queue
+- [x] `api/` — FastAPI backend (CORS, in-memory 15-min TTL, PNG previews, `/demo/synthetic`, quarantine review, benchmark + risk JSON)
+- [x] `web/` — Vite + React + TypeScript + Tailwind CSS platform (Overview, De-ID Studio slider, Benchmarks, Quarantine Queue; replaced Streamlit per `ADR-007`)
 - [x] `worker/` — Celery + Redis async queue tasks (`worker/tasks.py`, JSON-only, fail-closed)
 - [x] `benchmarks/` — Clopper-Pearson 95% CI metrics, disjoint Vietnamese synthetic burn-in (non-overlapping slots), real `dicom-anonymizer`/`deid` runners, IDC ultrasound fetcher, full 200-DICOM + 1,000-span runner (`docs/BENCHMARK_RESULTS.md`)
-- [x] `tests/` — Core unit & integration tests (54 synthetic + public DICOM tests: foundation, HMAC/UID/date-shift, whitelist, pixel ROI/border-canvas/multi-frame, real `RapidOCR`, validation, fail-closed quarantine, baselines, FastAPI TTL, C-STORE, Celery worker & `PostgresAuditSink`)
-- [x] `Dockerfile`, `docker-compose.yml` (one-command stack: API, worker, UI, Redis, MinIO, PostgreSQL; `docker compose config --quiet` passed; live `docker compose up` pending Docker Desktop daemon)
+- [x] `tests/` — Core unit & integration tests (55 synthetic + public DICOM tests: foundation, HMAC/UID/date-shift, whitelist, pixel ROI/border-canvas/multi-frame, real `RapidOCR`, validation, fail-closed quarantine, baselines, FastAPI TTL/CORS/previews/demo, C-STORE, Celery worker & `PostgresAuditSink`)
+- [x] `Dockerfile`, `web/Dockerfile`, `docker-compose.yml` (one-command stack: API, web Nginx SPA, worker, Redis, MinIO, PostgreSQL; `docker compose config --quiet` passed; live `docker compose up` deferred until release)
 - [x] `.github/workflows/ci.yml` — Automated pytest, ruff, mypy, and `< 8 KB` doc checks
 
 ## D. Portfolio Quality & Release Gates

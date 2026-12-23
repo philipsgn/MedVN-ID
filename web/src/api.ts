@@ -1,0 +1,85 @@
+import type {
+  BenchmarkLatestResponse,
+  DeidentifyResponse,
+  HealthResponse,
+  OcrMode,
+  QuarantineListResponse,
+} from "./types";
+
+const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") || "/api";
+
+async function parseJson<T>(res: Response): Promise<T> {
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(text || `HTTP ${res.status}`);
+  }
+  return (await res.json()) as T;
+}
+
+export async function fetchHealth(): Promise<HealthResponse> {
+  return parseJson<HealthResponse>(await fetch(`${API_BASE}/health`));
+}
+
+export async function uploadDicom(
+  file: File,
+  ocrMode: OcrMode,
+  strictFullImage: boolean,
+): Promise<DeidentifyResponse> {
+  const form = new FormData();
+  form.append("file", file);
+  const qs = new URLSearchParams({
+    ocr_mode: ocrMode,
+    strict_full_image: String(strictFullImage),
+  });
+  return parseJson<DeidentifyResponse>(
+    await fetch(`${API_BASE}/deidentify?${qs.toString()}`, {
+      method: "POST",
+      body: form,
+    }),
+  );
+}
+
+export async function runSyntheticDemo(
+  ocrMode: OcrMode,
+  strictFullImage: boolean,
+): Promise<DeidentifyResponse> {
+  const qs = new URLSearchParams({
+    ocr_mode: ocrMode,
+    strict_full_image: String(strictFullImage),
+  });
+  return parseJson<DeidentifyResponse>(
+    await fetch(`${API_BASE}/demo/synthetic?${qs.toString()}`, {
+      method: "POST",
+    }),
+  );
+}
+
+export function getPreviewUrl(hashedCaseId: string, stage: "before" | "after"): string {
+  return `${API_BASE}/cases/${encodeURIComponent(hashedCaseId)}/preview/${stage}`;
+}
+
+export function getDownloadUrl(hashedCaseId: string): string {
+  return `${API_BASE}/cases/${encodeURIComponent(hashedCaseId)}/download`;
+}
+
+export async function fetchQuarantine(): Promise<QuarantineListResponse> {
+  return parseJson<QuarantineListResponse>(await fetch(`${API_BASE}/quarantine`));
+}
+
+export async function submitQuarantineReview(
+  hashedCaseId: string,
+  decision: "approve" | "reject",
+  reasonCode: string,
+): Promise<{ status: string }> {
+  return parseJson<{ status: string }>(
+    await fetch(`${API_BASE}/quarantine/${encodeURIComponent(hashedCaseId)}/review`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ decision, reason_code: reasonCode }),
+    }),
+  );
+}
+
+export async function fetchBenchmarkLatest(): Promise<BenchmarkLatestResponse> {
+  return parseJson<BenchmarkLatestResponse>(await fetch(`${API_BASE}/benchmark/latest`));
+}

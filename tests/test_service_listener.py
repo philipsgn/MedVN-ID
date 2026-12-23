@@ -210,3 +210,57 @@ def test_cstore_handler_fail_closed_on_audit_failure(tmp_path: Path) -> None:
 
     assert status == 0xC000
     assert not out_dir.exists() or list(out_dir.glob("*.dcm")) == []
+
+
+def test_api_cors_synthetic_demo_previews_and_benchmark_risk(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+
+    from api.app import create_app
+
+    bench_path = tmp_path / "latest_report.json"
+    risk_path = tmp_path / "risk_verification.json"
+    bench_path.write_text(json.dumps({"seed": 42, "metadata": []}), encoding="utf-8")
+    risk_path.write_text(json.dumps({"liver_us_107_e2e": []}), encoding="utf-8")
+
+    monkeypatch.setenv("MEDDEID_K_PROJECT", TEST_KEY.decode("utf-8"))
+    client = TestClient(
+        create_app(
+            profile_path=PROFILE_PATH,
+            ttl_seconds=900,
+            benchmark_json_path=bench_path,
+            risk_json_path=risk_path,
+        )
+    )
+
+    health = client.get("/health", headers={"Origin": "http://localhost:5173"})
+    assert health.status_code == 200
+    assert health.headers.get("access-control-allow-origin") == "http://localhost:5173"
+
+    demo = client.post("/demo/synthetic?ocr_mode=noop")
+    assert demo.status_code == 200
+    body = demo.json()
+    assert body["status"] == "CLEAN"
+    assert body["has_preview"] is True
+    assert body["diff_summary"]["private_tags_dropped"] == 2
+    assert "TRẦN THỊ BÌNH" not in demo.text
+
+    case_id = body["hashed_case_id"]
+    before = client.get(f"/cases/{case_id}/preview/before")
+    after = client.get(f"/cases/{case_id}/preview/after")
+    assert before.status_code == 200 and before.headers["content-type"] == "image/png"
+    assert after.status_code == 200 and after.headers["content-type"] == "image/png"
+    assert before.content.startswith(b"\x89PNG")
+    assert after.content.startswith(b"\x89PNG")
+
+    bench = client.get("/benchmark/latest")
+    assert bench.status_code == 200
+    bench_body = bench.json()
+    assert bench_body["executed"] is True
+    assert bench_body["risk_verification"] == {"liver_us_107_e2e": []}

@@ -21,13 +21,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `synthetic_burnin.py` (disjoint `tuning` vs `eval` Vietnamese font/size/PHI pools).
   - `baselines.py` (executed `no_op`, `ps315_basic`, `dicom-anonymizer==2.1.0`, `deid==0.4.13`, `meddeid_vn_full`, and `meddeid_vn_no_private_strip`).
   - `fetch_datasets.py` (official NLM Montgomery directory fetcher + SHA-256 manifest) & `run_benchmark.py` (Markdown + JSON report).
-- **Khối 3 service & deployment stack:**
-  - `api/app.py` (FastAPI in-memory 15-min TTL store, `/health`, `/deidentify`, `/cases/{id}/download`, `/quarantine`, `/quarantine/{id}/review`, `/benchmark/latest`).
-  - `ui/app.py` (Streamlit 3 screens: Compliance Diff Inspector, Benchmark Report, Quarantine Queue + disclaimer banner).
+- **Service stack & Web Platform (`web/`, `ADR-007`):**
+  - Replaced legacy Streamlit `ui/` with a Vite + React 18 + TypeScript + Tailwind CSS v4 SPA (4 views: Overview, De-ID Studio with before/after comparison slider, Benchmarks with Clopper-Pearson 95% CI, Quarantine Queue) + `web/Dockerfile` & `web/nginx.conf`. Removed `streamlit` from `pyproject.toml` and `uv.lock`.
+  - `api/app.py` (FastAPI in-memory 15-min TTL store, CORS, `/health`, `/deidentify`, `/demo/synthetic`, `/cases/{id}/preview/{stage}`, `/cases/{id}/download`, `/quarantine`, `/quarantine/{id}/review`, `/benchmark/latest` with `risk_verification`).
   - `listener/cstore_server.py` (`pynetdicom` C-STORE SCP enforcing fail-closed audit-before-emit).
-  - `Dockerfile` & `docker-compose.yml` (`api`, `worker`, `ui`, `postgres`, `redis`, `minio`; optional `.env` `required: false`; `docker compose config --quiet` passed, live `docker compose up` pending Docker daemon).
+  - `Dockerfile` & `docker-compose.yml` (`api`, `worker`, `web`, `postgres`, `redis`, `minio`; optional `.env` `required: false`; `docker compose config --quiet` passed, live `docker compose up` deferred until release).
   - `src/meddeid_vn/audit.py` (`PostgresAuditSink` with credential-free `AuditWriteError` and `build_audit_sink_from_env`), `worker/tasks.py` (Celery + Redis JSON-only async tasks), and `tests/test_worker_pg_audit.py` (5 unit/eager tests).
-  - `tests/test_service_listener.py` (5 FastAPI TTL/quarantine + C-STORE handler tests).
+  - `tests/test_service_listener.py` (6 FastAPI TTL/CORS/previews/demo/quarantine + C-STORE handler tests).
 - **Full benchmark suite & v3 border-strip stacked canvas OCR (`docs/BENCHMARK_RESULTS.md`):**
   - `benchmarks/run_full_benchmark.py`, `benchmarks/fetch_idc_ultrasound.py`, & `benchmarks/verify_risk_profile.py` (separate `quarantine`/`leak` gallery caps, `leak_details`, independent `NIH images_001` 1,000-span check, and `LiverUS-107` E2E multi-frame check).
   - Added zero-padded stacked border-strip canvas scanning (`scan_border_strips=True`) to `RapidOcrAdapter` in `src/meddeid_vn/pixel.py` (avoiding `96×800 → 736×6133` upscaling explosion; `3.4×` faster than naive strip crops) plus unit test `test_rapidocr_adapter_border_strip_y_offset_mapping`.

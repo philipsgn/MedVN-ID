@@ -11,7 +11,6 @@ COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
 COPY profiles ./profiles
 COPY api ./api
-COPY ui ./ui
 COPY listener ./listener
 COPY worker ./worker
 COPY benchmarks ./benchmarks
@@ -22,6 +21,6 @@ RUN uv sync --frozen --no-dev --extra ocr --extra service \
 
 USER appuser
 
-EXPOSE 8000 8501
+EXPOSE 8000
 
 CMD ["uv", "run", "--no-sync", "uvicorn", "api.app:app", "--host", "0.0.0.0", "--port", "8000"]

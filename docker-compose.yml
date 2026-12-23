@@ -29,16 +29,10 @@ services:
       - redis
       - minio
 
-  ui:
-    build: .
-    command: ["uv", "run", "--no-sync", "streamlit", "run", "ui/app.py", "--server.address=0.0.0.0", "--server.port=8501"]
-    env_file:
-      - path: .env
-        required: false
-    environment:
-      MEDDEID_API_URL: http://api:8000
+  web:
+    build: ./web
     ports:
-      - "8501:8501"
+      - "5173:80"
     depends_on:
       - api
 
