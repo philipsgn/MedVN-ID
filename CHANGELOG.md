@@ -27,9 +27,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `listener/cstore_server.py` (`pynetdicom` C-STORE SCP enforcing fail-closed audit-before-emit).
   - `Dockerfile` & `docker-compose.yml` (`api`, `ui`, `postgres`, `redis`, `minio`; env-driven secrets only).
   - `tests/test_service_listener.py` (5 FastAPI TTL/quarantine + C-STORE handler tests).
-- **Full v1 real benchmark (`docs/BENCHMARK_RESULTS.md`):**
-  - `benchmarks/run_full_benchmark.py` & `benchmarks/fetch_idc_ultrasound.py` (bounded 247.7 MB `LiverUS-107` GE US multi-frame DICOMs with `(0018,6011)`).
-  - Measured v1 → v2 controlled progression (`redaction_padding_px=6`, non-empty Part A denominator `7,671` tags, `failure_gallery/`): `meddeid_vn_full` `7,671/7,671` `[99.95%, 100.00%]`, Stage 5 blocked `128/128` 3D files, Montgomery `1,000` VN spans emitted leaks dropped **`38/1,000` (`3.8%`) → `2/1,000` (`0.2%`, 95% CI `[0.02%, 0.72%]`)**, `0/59` central lung hits, `52.8%` quarantine rate.
+- **Full v1 → v2 benchmark & v3 risk verification (`docs/BENCHMARK_RESULTS.md`):**
+  - `benchmarks/run_full_benchmark.py`, `benchmarks/fetch_idc_ultrasound.py`, & `benchmarks/verify_risk_profile.py` (separate `quarantine`/`leak` gallery caps, `leak_details`, independent `NIH images_001` 1,000-span check, and `LiverUS-107` E2E multi-frame check).
+  - Measured results: `meddeid_vn_full` `7,671/7,671` `[99.95%, 100.00%]`, Stage 5 blocked `128/128` 3D files, Montgomery v2 `2/1,000` (`0.2%`, `[0.02%, 0.72%]`, `52.8%` quarantine), NIH `images_001` `2/1,000` (`0.2%`, `[0.02%, 0.72%]`, `27.2%` quarantine), pooled `4/2,000` (`0.2%`, `[0.05%, 0.51%]`, 4/4 leaks from top-right marker collisions), and `3/3` `LiverUS-107` GE US multi-frame DICOMs (`114` frames) passed Stages 1–5 `CLEAN` with `5/5` private elements removed and `2/2` `(0018,6011)` ROIs preserved per file.
 
 ### Changed
 - Closed AI workflow feedback loop (`Read-First -> Plan -> TDD -> Verify -> Codex -> [Bug? Fix] -> Doc-Sync -> Commit -> Loop Back`).

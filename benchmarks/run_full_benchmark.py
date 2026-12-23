@@ -34,7 +34,12 @@ from benchmarks.metrics import (
     compute_box_recall,
     format_ci_pct,
 )
-from benchmarks.synthetic_burnin import generate_burnin_dicom
+from benchmarks.synthetic_burnin import (
+    EVAL_FONT_NAMES,
+    EVAL_PHI_VALUES,
+    EVAL_SIZES,
+    generate_burnin_dicom,
+)
 from meddeid_vn.config import DEFAULT_SEED, ProfileConfig, load_profile
 from meddeid_vn.models import QuarantineReason
 from meddeid_vn.pixel import OcrDetection, RapidOcrAdapter, redact_burned_in_text
@@ -195,12 +200,12 @@ def _load_heldout_montgomery(
     root: Path,
     reserve_tuning: int = 13,
     size: int = 800,
-) -> list[tuple[np.ndarray[Any, Any], np.ndarray[Any, Any]]]:
+) -> list[tuple[str, np.ndarray[Any, Any], np.ndarray[Any, Any]]]:
     cxr_dir = root / "CXR_png"
     left_dir = root / "ManualMask" / "leftMask"
     right_dir = root / "ManualMask" / "rightMask"
     names = sorted(p.name for p in cxr_dir.glob("*.png"))[reserve_tuning:]
-    pairs: list[tuple[np.ndarray[Any, Any], np.ndarray[Any, Any]]] = []
+    pairs: list[tuple[str, np.ndarray[Any, Any], np.ndarray[Any, Any]]] = []
     for name in names:
         lp = left_dir / name
         rp = right_dir / name
@@ -212,8 +217,65 @@ def _load_heldout_montgomery(
         )
         left_u8 = np.asarray(Image.open(lp).convert("L").resize((size, size)), dtype=np.uint8)
         right_u8 = np.asarray(Image.open(rp).convert("L").resize((size, size)), dtype=np.uint8)
-        pairs.append((img, (left_u8 > 127) | (right_u8 > 127)))
+        pairs.append((name, img, (left_u8 > 127) | (right_u8 > 127)))
     return pairs
+
+
+def _trace_eval_span_texts(
+    base_img: np.ndarray[Any, Any],
+    seed: int,
+    spans_per_image: int,
+) -> list[str]:
+    """Reproduce exact synthetic eval span texts matching generate_burnin_dicom RNG sequence."""
+    from PIL import ImageDraw, ImageFont
+
+    rng = random.Random(seed)
+    height, width = int(base_img.shape[0]), int(base_img.shape[1])
+    band_h = max(30, int(height * 0.11))
+    cols = max(1, (spans_per_image + 1) // 2)
+    slot_w = max(40, width // cols)
+    fonts_dir = Path("C:/Windows/Fonts")
+    draw = ImageDraw.Draw(Image.fromarray(base_img, mode="L"))
+
+    def _pick_font(size: int) -> Any:
+        cands = [fonts_dir / n for n in EVAL_FONT_NAMES]
+        rng.shuffle(cands)
+        for p in cands:
+            if p.exists():
+                return ImageFont.truetype(str(p), size=size)
+        return ImageFont.load_default()
+
+    texts: list[str] = []
+    for idx in range(spans_per_image):
+        row = 0 if idx < cols else 1
+        col = idx if row == 0 else idx - cols
+        slot_x0 = col * slot_w + 4
+        slot_x1 = min(width - 4, (col + 1) * slot_w - 4)
+        slot_y0 = 4 if row == 0 else max(4, height - band_h + 4)
+        slot_y1 = min(band_h - 4, height - 4) if row == 0 else height - 4
+
+        text = EVAL_PHI_VALUES[(idx + rng.randrange(len(EVAL_PHI_VALUES))) % len(EVAL_PHI_VALUES)]
+        chosen_size = rng.choice(EVAL_SIZES)
+        font = _pick_font(chosen_size)
+        bbox = draw.textbbox((0, 0), text, font=font)
+        tw, th = int(bbox[2] - bbox[0]), int(bbox[3] - bbox[1])
+        avail_w = max(20, slot_x1 - slot_x0 - 6)
+        avail_h = max(16, slot_y1 - slot_y0 - 4)
+        while (tw > avail_w or th > avail_h) and chosen_size > 11:
+            chosen_size -= 1
+            font = _pick_font(chosen_size)
+            bbox = draw.textbbox((0, 0), text, font=font)
+            tw, th = int(bbox[2] - bbox[0]), int(bbox[3] - bbox[1])
+        tw, th = max(1, min(tw, avail_w)), max(1, min(th, avail_h))
+        max_jx = max(0, slot_x1 - slot_x0 - tw - 4)
+        max_jy = max(0, slot_y1 - slot_y0 - th - 4)
+        if max_jx > 0:
+            rng.randint(0, max_jx)
+        if max_jy > 0:
+            rng.randint(0, max_jy)
+        rng.randint(218, 250)
+        texts.append(text)
+    return texts
 
 
 def _run_pixel_benchmark(
@@ -225,7 +287,9 @@ def _run_pixel_benchmark(
     engine = RapidOcrAdapter()
     gallery_dir = OUT_DIR / "failure_gallery"
     gallery_dir.mkdir(parents=True, exist_ok=True)
-    gallery_saved = 0
+    quarantine_saved = 0
+    leak_saved = 0
+    leak_details: list[dict[str, object]] = []
     print(f"[Pixel] Evaluating {len(pairs)} CXRs x {spans_per_image} spans...", flush=True)
 
     total_spans = 0
@@ -243,7 +307,7 @@ def _run_pixel_benchmark(
     nosec_emitted_spans = 0
 
     t0 = time.perf_counter()
-    for idx, (base_img, lung_mask) in enumerate(pairs):
+    for idx, (filename, base_img, lung_mask) in enumerate(pairs):
         ds, gt_boxes = generate_burnin_dicom(
             base_img,
             split="eval",
@@ -274,21 +338,41 @@ def _run_pixel_benchmark(
             full_quarantined += 1
             for r in pix_rep.quarantine_reasons:
                 full_reasons[r.value] += 1
-            if gallery_saved < 6:
+            if quarantine_saved < 6:
                 pair_img = np.concatenate([orig_arr, red_ds.pixel_array], axis=1)
                 Image.fromarray(pair_img, mode="L").save(
                     gallery_dir / f"quarantine_{idx:03d}.png"
                 )
-                gallery_saved += 1
+                quarantine_saved += 1
         else:
             full_passed += 1
             full_emitted_redacted += cov
             full_emitted_spans += tot
             full_emitted_leaked += tot - cov
-            if cov < tot and gallery_saved < 6:
-                pair_img = np.concatenate([orig_arr, red_ds.pixel_array], axis=1)
-                Image.fromarray(pair_img, mode="L").save(gallery_dir / f"leak_{idx:03d}.png")
-                gallery_saved += 1
+            if cov < tot:
+                span_texts = _trace_eval_span_texts(base_img, DEFAULT_SEED + idx, spans_per_image)
+                h, w = int(red_mask.shape[0]), int(red_mask.shape[1])
+                for s_idx, box in enumerate(gt_boxes):
+                    x0, x1 = max(0, min(w, box.x0)), max(0, min(w, box.x1))
+                    y0, y1 = max(0, min(h, box.y0)), max(0, min(h, box.y1))
+                    area = (x1 - x0) * (y1 - y0)
+                    hit = int(np.count_nonzero(red_mask[y0:y1, x0:x1])) if area > 0 else 0
+                    ratio = (hit / area) if area > 0 else 0.0
+                    if ratio < 0.85:
+                        leak_details.append(
+                            {
+                                "image_index": idx,
+                                "filename": filename,
+                                "span_index": s_idx,
+                                "span_text": span_texts[s_idx],
+                                "box": {"x0": box.x0, "y0": box.y0, "x1": box.x1, "y1": box.y1},
+                                "coverage_ratio": round(ratio, 4),
+                            }
+                        )
+                if leak_saved < 6:
+                    pair_img = np.concatenate([orig_arr, red_ds.pixel_array], axis=1)
+                    Image.fromarray(pair_img, mode="L").save(gallery_dir / f"leak_{idx:03d}.png")
+                    leak_saved += 1
             rate, c_hit = compute_anatomical_false_redaction(red_mask, lung_mask)
             false_red_rates.append(rate)
             if c_hit:
@@ -331,7 +415,11 @@ def _run_pixel_benchmark(
         },
         "elapsed_seconds_total": elapsed,
         "cases_per_minute_cpu_single_pass_est": (len(pairs) / elapsed) * 60.0,
-        "failure_gallery_saved": gallery_saved,
+        "failure_gallery_saved": {
+            "quarantine": quarantine_saved,
+            "leak": leak_saved,
+        },
+        "leak_details": leak_details,
     }
 
 
