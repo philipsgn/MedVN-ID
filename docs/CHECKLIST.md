@@ -26,7 +26,7 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 - [x] `docs/ARCHITECTURE_AND_PIPELINE.md` — 6-stage DICOM pipeline, infra, UI, AI workflow pipeline
 - [x] `docs/DICOM_PROFILE_AND_CRYPTO.md` — Whitelist tags, element-class matrix, HMAC/date-shift/UID, keys
 - [x] `docs/BENCHMARK_PROTOCOL.md` — Datasets, baselines, ablations, metrics, 95% CI, failure gallery
-- [x] `docs/BENCHMARK_RESULTS.md` — Observed v1 → v2 benchmark + v3 risk verification (200 TCIA DICOMs, Montgomery + NIH 2,000 VN spans, `LiverUS-107` E2E multi-frame)
+- [x] `docs/BENCHMARK_RESULTS.md` — Observed v1 → v2 → v3 benchmark + risk verification (200 TCIA DICOMs, Montgomery + NIH 2,000 VN spans, `LiverUS-107` E2E multi-frame)
 - [x] `docs/DATASET_CHECKLIST.md` — Dataset, font, mask, and baseline tool download checklist
 - [x] `docs/DATA_AND_COMPLIANCE.md` — Data statement, licensing, Nghị định 13/2023/NĐ-CP wording, limitations
 - [x] `docs/DECISIONS.md` — Architecture Decision Records (`ADR-001` to `ADR-006`)
@@ -48,7 +48,7 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 - [x] `ui/` — Streamlit 3 views: Compliance Diff Inspector, Benchmark Report, Quarantine Queue
 - [x] `worker/` — Celery + Redis async queue tasks (`worker/tasks.py`, JSON-only, fail-closed)
 - [x] `benchmarks/` — Clopper-Pearson 95% CI metrics, disjoint Vietnamese synthetic burn-in (non-overlapping slots), real `dicom-anonymizer`/`deid` runners, IDC ultrasound fetcher, full 200-DICOM + 1,000-span runner (`docs/BENCHMARK_RESULTS.md`)
-- [x] `tests/` — Core unit & integration tests (53 synthetic + public DICOM tests: foundation, HMAC/UID/date-shift, whitelist, pixel ROI/multi-frame, real `RapidOCR`, validation, fail-closed quarantine, baselines, FastAPI TTL, C-STORE, Celery worker & `PostgresAuditSink`)
+- [x] `tests/` — Core unit & integration tests (54 synthetic + public DICOM tests: foundation, HMAC/UID/date-shift, whitelist, pixel ROI/border-canvas/multi-frame, real `RapidOCR`, validation, fail-closed quarantine, baselines, FastAPI TTL, C-STORE, Celery worker & `PostgresAuditSink`)
 - [x] `Dockerfile`, `docker-compose.yml` (one-command stack: API, worker, UI, Redis, MinIO, PostgreSQL; `docker compose config --quiet` passed; live `docker compose up` pending Docker Desktop daemon)
 - [x] `.github/workflows/ci.yml` — Automated pytest, ruff, mypy, and `< 8 KB` doc checks
 

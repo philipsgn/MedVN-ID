@@ -16,6 +16,7 @@ from meddeid_vn.models import QuarantineReason
 from meddeid_vn.pixel import (
     BoundingBox,
     OcrDetection,
+    RapidOcrAdapter,
     compute_active_rois,
     match_vietnamese_phi_patterns,
     redact_burned_in_text,
@@ -213,3 +214,52 @@ def test_redaction_padding_expands_box_for_diacritics() -> None:
     assert np.all(arr[0 : 10 + pad, 20 - pad : 30 + pad] == 0)
     assert arr[50, 50] == 200
     assert report.quarantine_reasons == []
+
+
+def test_rapidocr_adapter_border_strip_y_offset_mapping() -> None:
+    calls: list[tuple[int, int]] = []
+    band_y = max(32, int(400 * 0.12))
+    bottom_start = band_y + 32
+
+    def _fake_engine(img: NDArray[Any]) -> tuple[list[Any], None]:
+        shape = (int(img.shape[0]), int(img.shape[1]))
+        calls.append(shape)
+        if shape == (400, 300):
+            return ([([[10, 5], [50, 5], [50, 15], [10, 15]], "FULL", 0.9)], None)
+        return (
+            [
+                ([[10, 5], [50, 5], [50, 15], [10, 15]], "TOP", 0.9),
+                (
+                    [
+                        [10, bottom_start + 5],
+                        [50, bottom_start + 5],
+                        [50, bottom_start + 15],
+                        [10, bottom_start + 15],
+                    ],
+                    "BOT",
+                    0.9,
+                ),
+                ([[10, 250], [50, 250], [50, 270], [10, 270]], "PAD_NOISE", 0.9),
+            ],
+            None,
+        )
+
+    adapter = object.__new__(RapidOcrAdapter)
+    adapter._engine = _fake_engine
+    adapter._scan_border_strips = True
+
+    frame = np.zeros((400, 300), dtype=np.uint8)
+    dets = adapter.detect(frame)
+
+    expected_canvas_h = max(2 * band_y + 32, min(300, 736))
+    assert calls == [(400, 300), (expected_canvas_h, 300)]
+    assert [d.text for d in dets] == ["FULL", "TOP", "BOT"]
+    assert (dets[0].box.y0, dets[0].box.y1) == (5, 15)
+    assert (dets[1].box.y0, dets[1].box.y1) == (5, 15)
+    assert (dets[2].box.y0, dets[2].box.y1) == (400 - band_y + 5, 400 - band_y + 15)
+
+    calls.clear()
+    adapter._scan_border_strips = False
+    dets_off = adapter.detect(frame)
+    assert calls == [(400, 300)]
+    assert [d.text for d in dets_off] == ["FULL"]

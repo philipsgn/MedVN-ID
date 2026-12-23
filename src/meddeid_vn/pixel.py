@@ -96,19 +96,20 @@ def _to_uint8_ocr_frame(frame: NDArray[Any]) -> NDArray[np.uint8]:
 class RapidOcrAdapter:
     """Lazy wrapper around rapidocr-onnxruntime to keep core installs lightweight."""
 
-    def __init__(self) -> None:
+    def __init__(self, scan_border_strips: bool = True) -> None:
         module = importlib.import_module("rapidocr_onnxruntime")
         self._engine: Any = module.RapidOCR()
+        self._scan_border_strips = scan_border_strips
 
-    def detect(self, frame: NDArray[Any]) -> list[OcrDetection]:
-        result, _ = self._engine(_to_uint8_ocr_frame(frame))
+    def _run_raw(self, frame_u8: NDArray[np.uint8], y_offset: int = 0) -> list[OcrDetection]:
+        result, _ = self._engine(frame_u8)
         if not result:
             return []
         detections: list[OcrDetection] = []
         for item in result:
             quad, text, score = item[0], str(item[1]), float(item[2])
             xs = [int(pt[0]) for pt in quad]
-            ys = [int(pt[1]) for pt in quad]
+            ys = [int(pt[1]) + y_offset for pt in quad]
             detections.append(
                 OcrDetection(
                     box=BoundingBox(
@@ -121,6 +122,43 @@ class RapidOcrAdapter:
                     confidence=max(0.0, min(1.0, score)),
                 )
             )
+        return detections
+
+    def detect(self, frame: NDArray[Any]) -> list[OcrDetection]:
+        frame_u8 = _to_uint8_ocr_frame(frame)
+        detections = self._run_raw(frame_u8, y_offset=0)
+        height = int(frame_u8.shape[0])
+        if self._scan_border_strips and height >= 256:
+            band_y = max(32, int(height * DEFAULT_BORDER_FRACTION))
+            gap = 32
+            width = int(frame_u8.shape[1])
+            # Pad to >= min(width, 736) so RapidOCR runs at 1:1 scale instead of upscaling 96px.
+            canvas_h = max(2 * band_y + gap, min(width, 736))
+            canvas = np.zeros((canvas_h, *frame_u8.shape[1:]), dtype=np.uint8)
+            canvas[0:band_y] = frame_u8[0:band_y]
+            bottom_start = band_y + gap
+            bottom_end = bottom_start + band_y
+            canvas[bottom_start:bottom_end] = frame_u8[height - band_y : height]
+
+            shift = height - band_y - bottom_start
+            for det in self._run_raw(canvas, y_offset=0):
+                mid_y = (det.box.y0 + det.box.y1) // 2
+                if mid_y < band_y + gap // 2:
+                    y0 = max(0, min(band_y, det.box.y0))
+                    y1 = max(y0, min(band_y, det.box.y1))
+                elif det.box.y0 < bottom_end:
+                    y0 = max(height - band_y, det.box.y0 + shift)
+                    y1 = min(height, det.box.y1 + shift)
+                else:
+                    continue
+                if y1 > y0:
+                    detections.append(
+                        OcrDetection(
+                            box=BoundingBox(x0=det.box.x0, y0=y0, x1=det.box.x1, y1=y1),
+                            text=det.text,
+                            confidence=det.confidence,
+                        )
+                    )
         return detections
 
 

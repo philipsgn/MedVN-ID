@@ -17,9 +17,9 @@ Zero real patient PHI; no **RSNA CTP** comparison claimed (RSNA CTP was not exec
 | --- | --- | --- | --- |
 | Metadata & Private Tags | `Pseudo-PHI-DICOM-Data` (`n=200` files, `7,671` non-empty tags) | `meddeid_vn_full`: `7,671/7,671` (`[99.95%, 100.00%]`); `deid==0.4.13`: `935/7,671`; `dicom-anonymizer==2.1.0`: `7,671/7,671` | **PASS** |
 | 3D Modality Gate | `CT`/`MR`/`PT` (`n=128` files) | `128/128` rejected (`UNSUPPORTED_MODALITY`) | **PASS** |
-| Pixel Burn-In (Montgomery) | `125` held-out CXRs × `8` VN spans (`n=1,000`) | Emitted leaks `2/1,000` (`0.2%`, `[0.02%, 0.72%]`); `52.8%` quarantine; `0/59` central lung hits | Reported |
-| Pixel Burn-In (NIH CC0) | `125` held-out CXRs × `8` VN spans (`n=1,000`) | Emitted leaks `2/1,000` (`0.2%`, `[0.02%, 0.72%]`); `27.2%` quarantine | Reported |
-| Pooled CXR (`pad=6 px`) | `250` CXRs (`n=2,000` spans; 4/4 leaks = top-right marker collisions) | Emitted leaks `4/2,000` (`0.2%`, `[0.05%, 0.51%]`, `0.01 pp` above `0.50%`) | **NEAR-MISS** |
+| Pixel Burn-In (Montgomery v3) | `125` held-out CXRs × `8` VN spans (`n=1,000`) | Emitted leaks `1/1,000` (`0.1%`, `[0.00%, 0.56%]`); `60.0%` quarantine; `0/50` central lung hits | Reported |
+| Pixel Burn-In (NIH CC0 v3) | `125` held-out CXRs × `8` VN spans (`n=1,000`) | Emitted leaks `2/1,000` (`0.2%`, `[0.02%, 0.72%]`); `36.0%` quarantine | Reported |
+| Pooled CXR v3 (`pad=6` + border canvas) | `250` CXRs (`n=2,000` spans; 3/3 leaks = marker collisions) | System-level `3/2,000` (`0.15%`, **`[0.03%, 0.44%]`**); emitted-only `3/1,040` (`[0.06%, 0.84%]`) | **PASS** (system) |
 | Real Multi-Frame US E2E | `LiverUS-107` (`3` GE `US` DICOMs, `114` frames, `YBR_FULL`) | `3/3` `CLEAN`, `5/5` private elements removed, `2/2` `(0018,6011)` ROIs intact | **PASS** |
 
 ## Central Claim
