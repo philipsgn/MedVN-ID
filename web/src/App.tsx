@@ -1,32 +1,35 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Activity,
-  BarChart3,
+  ClipboardCheck,
   Clock,
-  LayoutDashboard,
+  GitBranch,
   ScanLine,
   ShieldAlert,
   ShieldCheck,
+  Snowflake,
 } from "lucide-react";
 import { fetchBenchmarkLatest, fetchHealth, fetchQuarantine } from "./api";
 import { BenchmarkView } from "./components/BenchmarkView";
-import { OverviewView } from "./components/OverviewView";
+import { PipelineModelsView } from "./components/PipelineModelsView";
 import { QuarantineView } from "./components/QuarantineView";
+import { SnowfallLayer } from "./components/SnowfallLayer";
 import { StudioView } from "./components/StudioView";
 import type { BenchmarkLatestResponse, HealthResponse, NavTab } from "./types";
 
 const FALLBACK_BANNER =
   "Research & Operational-Support Tooling Only. MedDeID-VN is not a diagnostic medical device and is not a certified legal compliance solution. Legal review under Nghị định 13/2023/NĐ-CP is required before use with real patient data.";
 
-const NAV_ITEMS: Array<{ id: NavTab; label: string; sub: string; icon: typeof LayoutDashboard }> = [
-  { id: "overview", label: "Overview", sub: "Pipeline & KPIs", icon: LayoutDashboard },
-  { id: "studio", label: "De-ID Studio", sub: "Upload & Pixel Diff", icon: ScanLine },
-  { id: "benchmark", label: "Benchmarks", sub: "95% CI & Ablations", icon: BarChart3 },
-  { id: "quarantine", label: "Quarantine", sub: "Fail-Closed Queue", icon: ShieldAlert },
+const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof ScanLine }> = [
+  { id: "studio", label: "De-ID Workspace", icon: ScanLine },
+  { id: "quarantine", label: "Quarantine Desk", icon: ShieldAlert },
+  { id: "pipeline", label: "Pipeline & AI Models", icon: GitBranch },
+  { id: "verification", label: "System Verification", icon: ClipboardCheck },
 ];
 
 export default function App() {
-  const [tab, setTab] = useState<NavTab>("overview");
+  const [tab, setTab] = useState<NavTab>("studio");
+  const [snowEnabled, setSnowEnabled] = useState(true);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
   const [quarantineCount, setQuarantineCount] = useState(0);
@@ -58,31 +61,42 @@ export default function App() {
   const ttlMin = Math.round((health?.ttl_seconds ?? 900) / 60);
 
   return (
-    <div className="min-h-screen bg-[#070b14] text-slate-100 flex flex-col">
-      {/* Mandatory Safety & Legal Disclaimer Banner */}
-      <div className="border-b border-amber-500/25 bg-amber-950/35 px-4 py-2 text-xs text-amber-100/90 flex items-center gap-2.5">
-        <ShieldAlert className="h-4 w-4 shrink-0 text-amber-400" />
-        <p className="leading-snug">{banner}</p>
+    <div className="min-h-screen bg-[#FAF7F2] text-[#141C18] nw-paper-bg flex flex-col relative">
+      <SnowfallLayer enabled={snowEnabled} />
+
+      {/* Deep Pine Compliance Ribbon */}
+      <div className="bg-[#143D2B] text-[#FAF7F2] border-b border-[#C89B3C]/35 px-4 py-2 text-xs flex items-center justify-center gap-2.5">
+        <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[#E5C170]" />
+        <p className="leading-snug text-center max-w-6xl">{banner}</p>
       </div>
 
-      <div className="flex flex-1 min-h-0">
-        {/* Sidebar Navigation */}
-        <aside className="w-64 shrink-0 border-r border-slate-800/80 bg-[#0b1120] flex flex-col">
-          <div className="p-5 border-b border-slate-800/80">
-            <div className="flex items-center gap-2.5">
-              <div className="h-9 w-9 rounded-lg bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center">
-                <ShieldCheck className="h-5 w-5 text-cyan-400" />
-              </div>
-              <div>
-                <h1 className="text-sm font-semibold tracking-tight text-white">MedDeID-VN</h1>
-                <p className="text-[11px] text-slate-400 font-mono-tech">
-                  {health?.profile_version ?? "vn_strict_v1@1.0.0"}
-                </p>
-              </div>
-            </div>
-          </div>
+      {/* Nordic Editorial Top Header (Fragma UI glass + spring tokens) */}
+      <header className="sticky top-0 z-30 border-b border-[#E2DACB] bg-[#FAF7F2]/92 backdrop-blur-md">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
+          {/* Brand Mark */}
+          <button
+            type="button"
+            onClick={() => setTab("studio")}
+            className="flex items-center gap-3 text-left cursor-pointer fg-press rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#143D2B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FAF7F2] min-h-[44px]"
+          >
+            <span className="h-10 w-10 rounded-xl bg-[#143D2B] text-[#FAF7F2] flex items-center justify-center shadow-[0_2px_0_#C89B3C_inset] border border-[#1E563D]">
+              <ShieldCheck className="h-5 w-5 text-[#E5C170]" />
+            </span>
+            <span>
+              <span className="block font-editorial text-lg font-semibold leading-none text-[#141C18] tracking-tight">
+                MedDeID-VN
+              </span>
+              <span className="block text-[11px] font-mono-tech text-[#4A5D54] mt-1">
+                {health?.profile_version ?? "vn_strict_v1@1.0.0"} · Winter Ed.
+              </span>
+            </span>
+          </button>
 
-          <nav className="p-3 space-y-1 flex-1">
+          {/* 4 Product-First Navigation Pills */}
+          <nav
+            aria-label="Primary navigation"
+            className="flex flex-wrap items-center gap-1 rounded-2xl bg-[#F2ECE1] border border-[#E2DACB] p-1 order-3 lg:order-2 w-full lg:w-auto justify-center"
+          >
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = tab === item.id;
@@ -91,21 +105,23 @@ export default function App() {
                   key={item.id}
                   type="button"
                   onClick={() => setTab(item.id)}
-                  className={`w-full flex items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left transition ${
+                  aria-current={active ? "page" : undefined}
+                  className={`cursor-pointer fg-press min-h-[44px] inline-flex items-center gap-2 rounded-xl px-3.5 text-xs font-bold tracking-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#143D2B] focus-visible:ring-offset-1 ${
                     active
-                      ? "bg-cyan-500/12 text-cyan-100 border border-cyan-500/30"
-                      : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/50 border border-transparent"
+                      ? "bg-[#143D2B] text-[#FAF7F2] shadow-sm"
+                      : "text-[#4A5D54] hover:text-[#141C18] hover:bg-white/70"
                   }`}
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <Icon className={`h-4 w-4 shrink-0 ${active ? "text-cyan-400" : ""}`} />
-                    <div className="truncate">
-                      <div className="text-xs font-medium">{item.label}</div>
-                      <div className="text-[10px] text-slate-500">{item.sub}</div>
-                    </div>
-                  </div>
+                  <Icon className={`h-4 w-4 shrink-0 ${active ? "text-[#E5C170]" : ""}`} />
+                  <span className="whitespace-nowrap">{item.label}</span>
                   {item.id === "quarantine" && quarantineCount > 0 && (
-                    <span className="rounded-full bg-amber-500/20 border border-amber-500/40 px-2 py-0.5 text-[10px] font-mono-tech text-amber-300">
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-mono-tech font-semibold ${
+                        active
+                          ? "bg-[#9E1B32] text-[#FAF7F2]"
+                          : "bg-[#9E1B32]/15 text-[#9E1B32] border border-[#9E1B32]/30"
+                      }`}
+                    >
                       {quarantineCount}
                     </span>
                   )}
@@ -114,69 +130,85 @@ export default function App() {
             })}
           </nav>
 
-          {/* Runtime Status Footer */}
-          <div className="p-4 border-t border-slate-800/80 space-y-2 text-[11px]">
-            <div className="flex items-center justify-between text-slate-400">
-              <span className="flex items-center gap-1.5">
-                <Activity className="h-3.5 w-3.5" />
-                API Status
-              </span>
-              {health && !apiError ? (
-                <span className="inline-flex items-center gap-1 text-emerald-400 font-medium">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                  Online
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 text-amber-400 font-medium">
-                  <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-                  Offline
-                </span>
-              )}
-            </div>
-            <div className="flex items-center justify-between text-slate-400">
-              <span className="flex items-center gap-1.5">
-                <Clock className="h-3.5 w-3.5" />
-                In-Memory TTL
-              </span>
-              <span className="font-mono-tech text-slate-200">{ttlMin}m auto-delete</span>
-            </div>
-            <div className="text-[10px] text-slate-500 pt-1">
-              Synthetic / redistributable 2D DICOM only. Zero real patient PHI.
-            </div>
+          {/* Runtime Controls */}
+          <div className="flex items-center gap-2 order-2 lg:order-3">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 min-h-[36px] text-[11px] font-bold ${
+                health && !apiError
+                  ? "border-[#143D2B]/25 bg-[#143D2B]/8 text-[#143D2B]"
+                  : "border-[#9E1B32]/30 bg-[#9E1B32]/10 text-[#9E1B32]"
+              }`}
+            >
+              <Activity className="h-3.5 w-3.5" />
+              {health && !apiError ? "API Online" : "API Offline"}
+            </span>
+            <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-[#E2DACB] bg-white px-3 min-h-[36px] text-[11px] font-mono-tech text-[#4A5D54]">
+              <Clock className="h-3.5 w-3.5 text-[#7C5A14]" />
+              {ttlMin}m TTL
+            </span>
+            <button
+              type="button"
+              onClick={() => setSnowEnabled((prev) => !prev)}
+              aria-pressed={snowEnabled}
+              aria-label={snowEnabled ? "Disable winter snowfall" : "Enable winter snowfall"}
+              title={snowEnabled ? "Turn off snowfall" : "Turn on snowfall"}
+              className={`cursor-pointer fg-press min-h-[44px] min-w-[44px] rounded-xl border flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#143D2B] ${
+                snowEnabled
+                  ? "border-[#C89B3C]/60 bg-[#C89B3C]/15 text-[#7C5A14]"
+                  : "border-[#E2DACB] bg-white text-[#4A5D54] hover:text-[#141C18]"
+              }`}
+            >
+              <Snowflake className="h-4 w-4" />
+            </button>
           </div>
-        </aside>
+        </div>
+      </header>
 
-        {/* Main Workspace */}
-        <main className="flex-1 min-w-0 overflow-y-auto">
-          <div className="max-w-7xl mx-auto p-6 lg:p-8 space-y-6">
-            {apiError && (
-              <div className="rounded-lg border border-amber-500/30 bg-amber-950/30 px-4 py-3 text-xs text-amber-200 flex items-center justify-between gap-4">
-                <span>
-                  Backend API unreachable ({apiError}). Start FastAPI on{" "}
-                  <code className="font-mono-tech text-amber-100">127.0.0.1:8000</code> to enable
-                  live uploads and quarantine actions.
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void refreshMeta()}
-                  className="shrink-0 rounded border border-amber-400/40 px-2.5 py-1 text-[11px] hover:bg-amber-500/20"
-                >
-                  Retry
-                </button>
-              </div>
-            )}
-
-            {tab === "overview" && (
-              <OverviewView benchmark={benchmark} onOpenStudio={() => setTab("studio")} />
-            )}
-            {tab === "studio" && <StudioView onCaseProcessed={() => void refreshMeta()} />}
-            {tab === "benchmark" && <BenchmarkView benchmark={benchmark} />}
-            {tab === "quarantine" && (
-              <QuarantineView onQueueChanged={() => void refreshMeta()} />
-            )}
+      {/* Main Content */}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+        {apiError && (
+          <div className="rounded-xl border border-[#9E1B32]/30 bg-[#9E1B32]/8 px-4 py-3 text-xs text-[#7F1528] flex flex-wrap items-center justify-between gap-3">
+            <span>
+              Backend API unreachable ({apiError}). Start local services with{" "}
+              <code className="font-mono-tech bg-white/70 px-1.5 py-0.5 rounded">
+                .\start_local.bat
+              </code>{" "}
+              to run live DICOM uploads and quarantine reviews.
+            </span>
+            <button
+              type="button"
+              onClick={() => void refreshMeta()}
+              className="cursor-pointer fg-press min-h-[36px] rounded-lg border border-[#9E1B32]/40 bg-white px-3 text-[11px] font-bold text-[#9E1B32] hover:bg-[#9E1B32]/5"
+            >
+              Retry
+            </button>
           </div>
-        </main>
-      </div>
+        )}
+
+        {tab === "studio" && (
+          <StudioView
+            onCaseProcessed={() => void refreshMeta()}
+            onOpenPipeline={() => setTab("pipeline")}
+          />
+        )}
+        {tab === "quarantine" && <QuarantineView onQueueChanged={() => void refreshMeta()} />}
+        {tab === "pipeline" && (
+          <PipelineModelsView benchmark={benchmark} onOpenStudio={() => setTab("studio")} />
+        )}
+        {tab === "verification" && <BenchmarkView benchmark={benchmark} />}
+      </main>
+
+      <footer className="border-t border-[#E2DACB] bg-[#F2ECE1]/60 mt-8">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-[#4A5D54]">
+          <p>
+            <strong className="text-[#143D2B] font-editorial text-sm">MedDeID-VN</strong> · 2D
+            Healthcare Data Engineering &amp; Privacy Pipeline · Zero real patient PHI.
+          </p>
+          <p className="font-mono-tech text-[11px]">
+            In-memory {ttlMin}m auto-delete · Synthetic / redistributable data only
+          </p>
+        </div>
+      </footer>
     </div>
   );
 }

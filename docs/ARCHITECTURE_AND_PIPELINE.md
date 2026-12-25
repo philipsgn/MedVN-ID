@@ -56,12 +56,12 @@ flowchart LR
 - **Packaging:** One-command `docker-compose.yml` running FastAPI, React/Nginx web platform (`web/`), Celery worker, Redis, MinIO, and PostgreSQL (`ADR-007`).
 - **Public Demo Safety:** Strictly in-memory processing with 15-minute auto-delete TTL; synthetic/redistributable data only.
 
-### Web Platform Views (`web/`, 4 Screens)
+### Web Platform Views (`web/`, Nordic Winter Editorial, 4 Screens)
 
-1. **Overview:** 6-stage fail-closed pipeline architecture and live KPI summary cards (`Pseudo-PHI`, pooled CXR 95% CI, lung safety, `LiverUS-107`).
-2. **De-ID Studio (Compliance Diff Inspector):** Drag-and-drop `.dcm` upload, 1-click synthetic Vietnamese phantom demo, interactive before/after pixel slider, hashed IDs, date shift `k`, dropped Private/Total tags, and quarantine reason codes.
-3. **Benchmarks:** Metadata baselines, pixel v3 progression (`Montgomery`, `NIH`, pooled `2,000`-span Clopper-Pearson 95% CI), and real `LiverUS-107` multi-frame US results (explicitly notes RSNA CTP was not run).
-4. **Quarantine Queue:** Manual review workflow for held cases (approve/reject with reason code, logged PHI-free).
+1. **De-ID Workspace (Default):** Drag-and-drop `.dcm` upload, 1-click synthetic Vietnamese phantom demo, obsidian Radiology Viewing Bay with champagne before/after split-slider, PHI-free audit receipt, and Clean DICOM download.
+2. **Quarantine Desk:** Manual review workflow for held cases (approve/reject with reason code, logged PHI-free).
+3. **Pipeline & AI Models:** 6-stage Data Engineering topology, infrastructure stack, active CPU `RapidOCR v3` engine, and optional Kaggle T4 `YOLOv8n` ONNX detector (`ml/`, pending training run).
+4. **System Verification:** Compact QA ledger with metadata baselines, pixel v3 Clopper-Pearson 95% CI, and `LiverUS-107` multi-frame US results (RSNA CTP not executed).
 
 ---
 

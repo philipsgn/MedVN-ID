@@ -80,7 +80,8 @@ Detailed stage contracts, UI screens, and AI engineering workflows live in [docs
 - **Core Library & CLI:** Python, `pydicom`, `pylibjpeg`/`gdcm` (compressed & multi-frame DICOM)
 - **Burn-in OCR:** RapidOCR or PaddleOCR (tuned for Vietnamese diacritics) + regex (Name, DOB, CCCD, thẻ BHYT)
 - **DICOM Listener:** `pynetdicom` (C-STORE receiver & forwarder)
-- **API & Web Platform:** FastAPI + Vite/React/TypeScript/Tailwind (`web/`, replacing Streamlit per `ADR-007`; in-memory 15-min TTL, synthetic demo only)
+- **API & Web Platform:** FastAPI + Nordic Winter Editorial SPA (`web/`, Vite/React/TS/Tailwind, `ADR-007`; 15m in-memory TTL)
+- **Stage 3 AI/ML Extension:** Optional Kaggle GPU T4 `YOLOv8n` ONNX detector (`ml/`, `ADR-008`; script ready, training run pending)
 - **Queue, Storage & Audit:** Celery + Redis, MinIO, PostgreSQL (PHI-free audit log)
 - **Packaging & QA:** Docker Compose (single-command run), `pytest`, GitHub Actions CI, `dciodvfy` or equivalent structural validation
 

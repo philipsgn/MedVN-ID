@@ -58,8 +58,15 @@ Record every non-trivial architectural, safety, or governance decision here. Nev
 - **Consequences:** Adds an independent second-opinion layer alongside `pytest` and `dciodvfy` without context bloat or duplicating `superpowers`/`gravitas`. Does not claim zero defects — findings require agent/human triage, confirmed defects loop through `workflow 03`, and Codex prompts must never contain real PHI or secrets.
 
 ### ADR-007: Replace Streamlit with Vite + React + TypeScript Web Platform (`web/`)
-- **Date:** 2026-12-23
+- **Date:** 2026-12-23 (updated 2026-12-25: Nordic Winter Editorial redesign)
 - **Status:** Accepted
-- **Context:** Streamlit (`ui/app.py`) provides limited layout flexibility, slow rerun cycles, and dated visual ergonomics compared to a dedicated clinical radiology web platform. The project already exposes a typed FastAPI backend with 15-minute in-memory auto-delete TTL.
-- **Decision:** Remove `ui/` and `streamlit`, and build a standalone SPA in `web/` using Vite, React 18, TypeScript (strict), Tailwind CSS v4, and `lucide-react`, served in Docker via multi-stage `nginx:alpine` reverse-proxying `/api/` to FastAPI. Add CORS, ephemeral PNG before/after previews, PHI-free `diff_summary`, and `POST /demo/synthetic` to `api/app.py`.
-- **Consequences:** Modern 4-view platform (Overview, De-ID Studio with comparison slider, Benchmarks with 95% CI, Quarantine Queue), smaller Python `service` extra, and clean separation of backend vs frontend. Requires Node 22+ for local dev builds (`web/dist/` served via Nginx in Docker).
+- **Context:** Streamlit (`ui/app.py`) lacked layout ergonomics, and the initial dark-cyan dashboard felt generic and research-paper-heavy instead of a clinical Data Engineering product.
+- **Decision:** Remove `ui/` and `streamlit`; build a standalone English SPA in `web/` (Vite, React 18, TypeScript strict, Tailwind CSS v4, `lucide-react`) using the Nordic Winter Editorial palette (`#FAF7F2`/`#143D2B`/`#9E1B32`/`#C89B3C`), `fragma-ui` spring motion tokens, `prefers-reduced-motion`-safe snowfall toggle, and product-first top navigation (`De-ID Workspace` default, `Quarantine Desk`, `Pipeline & AI Models`, `System Verification`). Served via `nginx:alpine` in Docker.
+- **Consequences:** Clear Data/AI product positioning, smaller Python `service` extra, and clean backend/frontend separation. Requires Node 22+ for local dev builds.
+
+### ADR-008: Optional Kaggle GPU T4 Burn-In Detector (`ml/` + ONNX Stage 3 Adapter)
+- **Date:** 2026-12-25
+- **Status:** Accepted (training script ready; Kaggle T4 run pending)
+- **Context:** All 3/3 remaining v3 pixel leaks occurred where Vietnamese burn-in text collided with inverted hospital markers (`PA`/`ERECT`/`(L)`). Hospital deployments must stay CPU-first, while portfolio/engineering workflows benefit from an optional GPU-trained detector.
+- **Decision:** Keep `RapidOCR` as the active CPU baseline; add lazy `OnnxBurnInDetector` and `HybridBurnInOcrEngine` in `src/meddeid_vn/pixel.py` plus a leakage-guarded YOLO training pipeline in `ml/` (capping optional Montgomery tuning input to `[:13]`, never touching held-out eval images).
+- **Consequences:** Zero extra required dependencies in core `.venv`; future Kaggle T4 ONNX weights plug cleanly into Stage 3 without altering fail-closed quarantine rules. No mAP or leak improvement is claimed until executed and benchmarked.

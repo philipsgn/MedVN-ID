@@ -21,6 +21,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `synthetic_burnin.py` (disjoint `tuning` vs `eval` Vietnamese font/size/PHI pools).
   - `baselines.py` (executed `no_op`, `ps315_basic`, `dicom-anonymizer==2.1.0`, `deid==0.4.13`, `meddeid_vn_full`, and `meddeid_vn_no_private_strip`).
   - `fetch_datasets.py` (official NLM Montgomery directory fetcher + SHA-256 manifest) & `run_benchmark.py` (Markdown + JSON report).
+- **Nordic Winter Editorial Web Redesign & Optional Kaggle T4 ML Pipeline (`ADR-007`, `ADR-008`):**
+  - Redesigned `web/` (`Newsreader` + `Atkinson Hyperlegible` + `JetBrains Mono`, `#FAF7F2`/`#143D2B`/`#9E1B32`/`#C89B3C`, `fragma-ui` spring motion, reduced-motion-safe snowfall toggle) with top editorial navigation defaulting to `De-ID Workspace` (`StudioView`), plus `Quarantine Desk`, `Pipeline & AI Models` (`PipelineModelsView`), and `System Verification` (`BenchmarkView`).
+  - Added pure-NumPy `OnnxBurnInDetector` (letterbox, unscale, NMS) and `HybridBurnInOcrEngine` to `src/meddeid_vn/pixel.py`.
+  - Added `ml/` (`dataset_builder.py` with marker-collision augmentation & `[:13]` tuning cap, `kaggle_train_burnin_detector.py`, `README.md`) — training script ready, Kaggle T4 run not executed yet.
+  - Added 3 unit tests in `tests/test_ml_onnx_detector.py` and ignored `models/*.onnx` & `runs/` in `.gitignore`.
 - **Service stack & Web Platform (`web/`, `ADR-007`):**
   - Replaced legacy Streamlit `ui/` with a Vite + React 18 + TypeScript + Tailwind CSS v4 SPA (4 views: Overview, De-ID Studio with before/after comparison slider, Benchmarks with Clopper-Pearson 95% CI, Quarantine Queue) + `web/Dockerfile`, `web/nginx.conf`, & Windows `start_local.bat` launcher. Removed `streamlit` from `pyproject.toml` and `uv.lock`.
   - `api/app.py` (FastAPI in-memory 15-min TTL store, CORS, `/health`, `/deidentify`, `/demo/synthetic`, `/cases/{id}/preview/{stage}`, `/cases/{id}/download`, `/quarantine`, `/quarantine/{id}/review`, `/benchmark/latest` with `risk_verification`).

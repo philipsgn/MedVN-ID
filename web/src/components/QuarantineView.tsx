@@ -47,29 +47,31 @@ export function QuarantineView({ onQueueChanged }: QuarantineViewProps) {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-800/80 pb-5">
-        <div>
-          <p className="text-xs uppercase tracking-[0.18em] text-amber-400 font-mono-tech mb-1">
-            Manual Review Gate
-          </p>
-          <h2 className="text-2xl font-semibold tracking-tight text-white">Quarantine Queue</h2>
-          <p className="text-sm text-slate-400 mt-1">
-            Uncertain or unsupported cases held by Stage 5 fail-closed policy. Decisions record
-            hashed IDs and reason codes only (zero PHI).
+      <header className="fg-enter flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#E2DACB] pb-6">
+        <div className="space-y-1.5 max-w-2xl">
+          <div className="inline-flex items-center gap-2 rounded-full border border-[#9E1B32]/30 bg-[#9E1B32]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#9E1B32]">
+            Stage 5 Fail-Closed Review
+          </div>
+          <h1 className="font-editorial text-4xl font-medium tracking-tight text-[#141C18]">
+            Quarantine Desk
+          </h1>
+          <p className="text-sm text-[#4A5D54]">
+            Cases held due to unsupported 3D modalities, low OCR confidence, or residual 2nd-pass
+            text. Decisions log hashed IDs and reason codes only — zero raw PHI.
           </p>
         </div>
         <button
           type="button"
           onClick={() => void load()}
-          className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 transition shrink-0"
+          className="cursor-pointer fg-press min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-[#CFC4B0] bg-white hover:bg-[#F2ECE1] px-4 text-xs font-bold text-[#143D2B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#143D2B] shrink-0"
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-          Refresh
+          <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+          Refresh Queue
         </button>
       </header>
 
-      <div className="rounded-xl border border-slate-800/80 bg-[#0d1424] p-4 flex flex-col sm:flex-row sm:items-center gap-3">
-        <label htmlFor="reason-code" className="text-xs text-slate-300 shrink-0">
+      <div className="fg-enter-d1 nw-card rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+        <label htmlFor="reason-code" className="text-xs font-bold text-[#141C18] shrink-0">
           Review Reason Code
         </label>
         <input
@@ -78,39 +80,44 @@ export function QuarantineView({ onQueueChanged }: QuarantineViewProps) {
           maxLength={64}
           value={reasonCode}
           onChange={(e) => setReasonCode(e.target.value)}
-          className="flex-1 rounded-lg border border-slate-700 bg-[#090f1d] px-3 py-1.5 text-xs font-mono-tech text-slate-100 focus:outline-none focus:border-cyan-500"
+          className="flex-1 min-h-[44px] rounded-xl border border-[#CFC4B0] bg-[#FAF7F2] px-3.5 text-xs font-mono-tech text-[#141C18] focus:outline-none focus:ring-2 focus:ring-[#143D2B] focus:border-[#143D2B]"
           placeholder="manual_review_verified"
         />
       </div>
 
       {feedback && (
-        <div className="rounded-lg border border-cyan-500/30 bg-cyan-950/25 px-4 py-2.5 text-xs text-cyan-200 font-mono-tech">
+        <div
+          role="status"
+          className="rounded-xl border border-[#143D2B]/25 bg-[#143D2B]/8 px-4 py-3 text-xs text-[#143D2B] font-mono-tech font-medium"
+        >
           {feedback}
         </div>
       )}
 
       {items.length === 0 ? (
-        <div className="rounded-xl border border-slate-800/80 bg-[#0d1424] p-12 text-center space-y-2">
-          <ShieldAlert className="h-8 w-8 mx-auto text-slate-600" />
-          <p className="text-sm font-medium text-slate-300">No Quarantined Cases</p>
-          <p className="text-xs text-slate-500">
-            Upload a 3D CT/MR/PT or ambiguous 2D DICOM in De-ID Studio to inspect fail-closed
-            quarantine handling.
+        <div className="fg-enter-d2 nw-card-parchment rounded-2xl p-12 text-center space-y-2.5">
+          <div className="mx-auto h-12 w-12 rounded-2xl bg-white border border-[#E2DACB] flex items-center justify-center">
+            <ShieldAlert className="h-6 w-6 text-[#4A5D54]" />
+          </div>
+          <h2 className="font-editorial text-2xl font-medium text-[#141C18]">Queue is clear</h2>
+          <p className="text-sm text-[#4A5D54] max-w-md mx-auto">
+            Upload a 3D CT/MR/PT DICOM or an ambiguous 2D scan in De-ID Workspace to inspect
+            fail-closed quarantine triage here.
           </p>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="fg-enter-d2 space-y-3">
           {items.map((item) => (
             <div
               key={item.hashed_case_id}
-              className="rounded-xl border border-slate-800/80 bg-[#0d1424] p-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
+              className="nw-card rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
             >
               <div className="space-y-2 min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono-tech text-sm text-white truncate">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="font-mono-tech text-sm font-semibold text-[#141C18] truncate">
                     {item.hashed_case_id}
                   </span>
-                  <span className="text-[10px] font-mono-tech text-slate-400">
+                  <span className="rounded-full bg-[#F2ECE1] border border-[#E2DACB] px-2.5 py-0.5 text-[10px] font-mono-tech text-[#4A5D54]">
                     {item.profile_version}
                   </span>
                 </div>
@@ -118,7 +125,7 @@ export function QuarantineView({ onQueueChanged }: QuarantineViewProps) {
                   {item.reasons.map((r) => (
                     <span
                       key={r}
-                      className="rounded border border-amber-500/35 bg-amber-500/12 px-2 py-0.5 text-[10px] font-mono-tech text-amber-300"
+                      className="rounded-md border border-[#9E1B32]/30 bg-[#9E1B32]/10 px-2.5 py-1 text-[10px] font-mono-tech font-semibold text-[#7F1528]"
                     >
                       {r}
                     </span>
@@ -126,23 +133,23 @@ export function QuarantineView({ onQueueChanged }: QuarantineViewProps) {
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-2.5 shrink-0">
                 <button
                   type="button"
                   disabled={busyId === item.hashed_case_id}
                   onClick={() => void handleReview(item.hashed_case_id, "approve")}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 hover:bg-emerald-500/25 px-3 py-1.5 text-xs font-medium text-emerald-200 disabled:opacity-50 transition"
+                  className="cursor-pointer fg-press min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-[#143D2B] hover:bg-[#1E563D] px-4 text-xs font-bold text-[#FAF7F2] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#143D2B]"
                 >
-                  <Check className="h-3.5 w-3.5" />
+                  <Check className="h-4 w-4 text-[#E5C170]" />
                   Approve
                 </button>
                 <button
                   type="button"
                   disabled={busyId === item.hashed_case_id}
                   onClick={() => void handleReview(item.hashed_case_id, "reject")}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-500/15 hover:bg-red-500/25 px-3 py-1.5 text-xs font-medium text-red-200 disabled:opacity-50 transition"
+                  className="cursor-pointer fg-press min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-[#9E1B32] hover:bg-[#7F1528] px-4 text-xs font-bold text-[#FAF7F2] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9E1B32]"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <X className="h-4 w-4" />
                   Reject
                 </button>
               </div>

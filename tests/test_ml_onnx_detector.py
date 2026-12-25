@@ -1,0 +1,164 @@
+"""Unit tests for Stage 3 ONNX burn-in detector, Hybrid engine, and YOLO dataset builder."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import yaml
+from numpy.typing import NDArray
+from pydicom.dataset import Dataset, FileMetaDataset
+from pydicom.uid import UID, ExplicitVRLittleEndian
+
+from meddeid_vn.config import load_profile
+from meddeid_vn.models import QuarantineReason
+from meddeid_vn.pixel import (
+    BoundingBox,
+    HybridBurnInOcrEngine,
+    OcrDetection,
+    OnnxBurnInDetector,
+    redact_burned_in_text,
+)
+from ml.dataset_builder import build_yolo_burnin_dataset
+
+PROFILE_PATH = Path("profiles/vn_strict_v1.yaml")
+
+
+class _FakeInput:
+    name = "images"
+
+
+class _FakeOnnxSession:
+    def __init__(self, output: NDArray[np.float32]) -> None:
+        self._output = output
+        self.calls = 0
+
+    def get_inputs(self) -> list[_FakeInput]:
+        return [_FakeInput()]
+
+    def run(self, _outputs: Any, feeds: dict[str, Any]) -> list[NDArray[np.float32]]:
+        self.calls += 1
+        assert "images" in feeds
+        assert feeds["images"].shape == (1, 3, 200, 200)
+        return [self._output]
+
+
+def _make_cr_dicom(arr: NDArray[np.uint8]) -> Dataset:
+    meta = FileMetaDataset()
+    meta.MediaStorageSOPClassUID = UID("1.2.840.10008.5.1.4.1.1.1")
+    meta.MediaStorageSOPInstanceUID = UID("1.2.826.0.1.3680043.8.498.99001")
+    meta.TransferSyntaxUID = ExplicitVRLittleEndian
+    ds = Dataset()
+    ds.file_meta = meta
+    ds.Modality = "CR"
+    ds.SOPClassUID = meta.MediaStorageSOPClassUID
+    ds.SOPInstanceUID = meta.MediaStorageSOPInstanceUID
+    ds.StudyInstanceUID = UID("1.2.826.0.1.3680043.8.498.99002")
+    ds.SeriesInstanceUID = UID("1.2.826.0.1.3680043.8.498.99003")
+    ds.Rows = int(arr.shape[0])
+    ds.Columns = int(arr.shape[1])
+    ds.BitsAllocated = 8
+    ds.BitsStored = 8
+    ds.HighBit = 7
+    ds.PixelRepresentation = 0
+    ds.PhotometricInterpretation = "MONOCHROME2"
+    ds.SamplesPerPixel = 1
+    ds.PixelData = arr.tobytes()
+    return ds
+
+
+def test_build_yolo_burnin_dataset_creates_valid_splits_and_labels(tmp_path: Path) -> None:
+    yaml_path = build_yolo_burnin_dataset(
+        output_dir=tmp_path / "yolo",
+        n_train=4,
+        n_val=2,
+        image_size=320,
+        spans_per_image=6,
+        seed=7,
+    )
+    assert yaml_path.exists()
+    cfg = yaml.safe_load(yaml_path.read_text(encoding="utf-8"))
+    assert cfg["names"] == {0: "burned_in_phi"}
+    assert len(list((tmp_path / "yolo" / "images" / "train").glob("*.png"))) == 4
+    assert len(list((tmp_path / "yolo" / "images" / "val").glob("*.png"))) == 2
+
+    label_files = list((tmp_path / "yolo" / "labels" / "train").glob("*.txt"))
+    assert len(label_files) == 4
+    rows = label_files[0].read_text(encoding="utf-8").strip().splitlines()
+    assert len(rows) == 6
+    for row in rows:
+        parts = row.split()
+        assert parts[0] == "0"
+        vals = [float(v) for v in parts[1:]]
+        assert all(0.0 <= v <= 1.0 for v in vals)
+
+
+def test_onnx_burnin_detector_letterbox_unscale_and_nms() -> None:
+    # Frame 100x200 -> input 200x200 => scale=1.0, pad_x=0, pad_y=50.
+    # Two overlapping boxes near top-right (cx=160, cy=58 => y=8 in original) + 1 low-conf box.
+    raw = np.array(
+        [
+            [
+                [160.0, 161.0, 40.0],  # cx
+                [58.0, 58.0, 58.0],    # cy
+                [40.0, 40.0, 30.0],    # w
+                [12.0, 12.0, 10.0],    # h
+                [0.92, 0.80, 0.10],    # score
+            ]
+        ],
+        dtype=np.float32,
+    )
+    detector = OnnxBurnInDetector(
+        model_path="unused.onnx",
+        conf_threshold=0.25,
+        iou_threshold=0.45,
+        input_size=200,
+        session=_FakeOnnxSession(raw),
+    )
+
+    dets = detector.detect(np.full((100, 200), 180, dtype=np.uint8))
+    assert len(dets) == 1
+    assert dets[0].text == "[ONNX_BURNIN_BOX]"
+    assert (dets[0].box.x0, dets[0].box.y0, dets[0].box.x1, dets[0].box.y1) == (140, 2, 180, 14)
+
+
+def test_hybrid_engine_redacts_missed_box_and_quarantines_residual() -> None:
+    class _EmptyPrimary:
+        def detect(self, frame: NDArray[Any]) -> list[OcrDetection]:
+            return []
+
+    class _DetectorStub:
+        def __init__(self, persist_pass2: bool) -> None:
+            self.calls = 0
+            self.persist = persist_pass2
+
+        def detect(self, frame: NDArray[Any]) -> list[OcrDetection]:
+            self.calls += 1
+            if self.calls == 1 or self.persist:
+                return [
+                    OcrDetection(
+                        box=BoundingBox(x0=60, y0=2, x1=90, y1=10),
+                        text="[ONNX_BURNIN_BOX]",
+                        confidence=0.90,
+                    )
+                ]
+            return []
+
+    profile = load_profile(PROFILE_PATH)
+    ds = _make_cr_dicom(np.full((100, 100), 200, dtype=np.uint8))
+
+    out_clean, rep_clean = redact_burned_in_text(
+        ds,
+        profile,
+        HybridBurnInOcrEngine(_EmptyPrimary(), _DetectorStub(persist_pass2=False)),
+    )
+    assert np.all(out_clean.pixel_array[2:10, 60:90] == 0)
+    assert rep_clean.quarantine_reasons == []
+
+    _, rep_quar = redact_burned_in_text(
+        ds,
+        profile,
+        HybridBurnInOcrEngine(_EmptyPrimary(), _DetectorStub(persist_pass2=True)),
+    )
+    assert QuarantineReason.RESIDUAL_TEXT_SECOND_PASS in rep_quar.quarantine_reasons

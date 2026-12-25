@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import importlib
 import re
+from pathlib import Path
 from typing import Any, Protocol
 
 import numpy as np
@@ -160,6 +161,153 @@ class RapidOcrAdapter:
                         )
                     )
         return detections
+
+
+def _letterbox_to_rgb_chw(
+    frame_u8: NDArray[np.uint8],
+    input_size: int,
+) -> tuple[NDArray[np.float32], float, float, float]:
+    """Resize preserving aspect ratio onto a square zero-padded float32 NCHW tensor."""
+    if frame_u8.ndim == 2:
+        rgb = np.stack([frame_u8, frame_u8, frame_u8], axis=-1)
+    elif frame_u8.ndim == 3 and frame_u8.shape[2] == 3:
+        rgb = frame_u8
+    else:
+        raise ValueError(f"Unsupported frame shape for ONNX detector: {frame_u8.shape}")
+
+    h, w = int(rgb.shape[0]), int(rgb.shape[1])
+    scale = min(input_size / max(1, h), input_size / max(1, w))
+    new_h = max(1, int(round(h * scale)))
+    new_w = max(1, int(round(w * scale)))
+
+    # Nearest-neighbor index grid avoids adding OpenCV/Pillow hard dependencies in core.
+    row_idx = np.clip((np.arange(new_h) / scale).astype(np.int64), 0, h - 1)
+    col_idx = np.clip((np.arange(new_w) / scale).astype(np.int64), 0, w - 1)
+    resized = rgb[row_idx[:, None], col_idx[None, :]]
+
+    pad_y = (input_size - new_h) // 2
+    pad_x = (input_size - new_w) // 2
+    canvas = np.zeros((input_size, input_size, 3), dtype=np.float32)
+    canvas[pad_y : pad_y + new_h, pad_x : pad_x + new_w] = resized.astype(np.float32) / 255.0
+    tensor = np.transpose(canvas, (2, 0, 1))[None, ...]
+    return tensor, scale, float(pad_x), float(pad_y)
+
+
+def _nms_xyxy(
+    boxes: NDArray[np.float32],
+    scores: NDArray[np.float32],
+    iou_threshold: float,
+) -> list[int]:
+    """Greedy pure-NumPy non-maximum suppression returning kept indices."""
+    if boxes.shape[0] == 0:
+        return []
+    order = np.argsort(scores)[::-1]
+    keep: list[int] = []
+    while order.size > 0:
+        idx = int(order[0])
+        keep.append(idx)
+        if order.size == 1:
+            break
+        rest = order[1:]
+        xx1 = np.maximum(boxes[idx, 0], boxes[rest, 0])
+        yy1 = np.maximum(boxes[idx, 1], boxes[rest, 1])
+        xx2 = np.minimum(boxes[idx, 2], boxes[rest, 2])
+        yy2 = np.minimum(boxes[idx, 3], boxes[rest, 3])
+        inter = np.maximum(0.0, xx2 - xx1) * np.maximum(0.0, yy2 - yy1)
+        area_i = max(0.0, float((boxes[idx, 2] - boxes[idx, 0]) * (boxes[idx, 3] - boxes[idx, 1])))
+        area_r = np.maximum(0.0, boxes[rest, 2] - boxes[rest, 0]) * np.maximum(
+            0.0, boxes[rest, 3] - boxes[rest, 1]
+        )
+        iou = inter / np.maximum(1e-6, area_i + area_r - inter)
+        order = rest[iou <= iou_threshold]
+    return keep
+
+
+class OnnxBurnInDetector:
+    """Optional Kaggle-trained YOLOv8n ONNX detector conforming to OcrEngine."""
+
+    def __init__(
+        self,
+        model_path: Path | str,
+        conf_threshold: float = 0.25,
+        iou_threshold: float = 0.45,
+        input_size: int = 800,
+        session: Any | None = None,
+    ) -> None:
+        self._model_path = Path(model_path)
+        self._conf_threshold = conf_threshold
+        self._iou_threshold = iou_threshold
+        self._input_size = input_size
+        if session is not None:
+            self._session: Any = session
+        else:
+            if not self._model_path.exists():
+                raise FileNotFoundError(f"ONNX model not found: {self._model_path}")
+            ort = importlib.import_module("onnxruntime")
+            self._session = ort.InferenceSession(str(self._model_path))
+        self._input_name: str = str(self._session.get_inputs()[0].name)
+
+    def detect(self, frame: NDArray[Any]) -> list[OcrDetection]:
+        frame_u8 = _to_uint8_ocr_frame(frame)
+        height, width = int(frame_u8.shape[0]), int(frame_u8.shape[1])
+        tensor, scale, pad_x, pad_y = _letterbox_to_rgb_chw(frame_u8, self._input_size)
+        raw_out = np.asarray(self._session.run(None, {self._input_name: tensor})[0], np.float32)
+
+        if raw_out.ndim == 3:
+            raw_out = raw_out[0]
+        if raw_out.ndim != 2:
+            return []
+        # Support both YOLOv8 ONNX layouts: (5, N) and (N, 5).
+        preds = raw_out.T if raw_out.shape[0] == 5 and raw_out.shape[1] != 5 else raw_out
+        if preds.shape[1] < 5:
+            return []
+
+        scores = preds[:, 4]
+        mask = scores >= self._conf_threshold
+        if not np.any(mask):
+            return []
+        filtered = preds[mask]
+        f_scores = scores[mask]
+
+        cx, cy, bw, bh = filtered[:, 0], filtered[:, 1], filtered[:, 2], filtered[:, 3]
+        x0 = np.clip((cx - bw * 0.5 - pad_x) / scale, 0.0, float(width))
+        y0 = np.clip((cy - bh * 0.5 - pad_y) / scale, 0.0, float(height))
+        x1 = np.clip((cx + bw * 0.5 - pad_x) / scale, 0.0, float(width))
+        y1 = np.clip((cy + bh * 0.5 - pad_y) / scale, 0.0, float(height))
+        boxes_xyxy = np.stack([x0, y0, x1, y1], axis=1).astype(np.float32)
+
+        keep = _nms_xyxy(boxes_xyxy, f_scores, self._iou_threshold)
+        detections: list[OcrDetection] = []
+        for idx in keep:
+            bx0, by0, bx1, by1 = boxes_xyxy[idx]
+            if bx1 <= bx0 or by1 <= by0:
+                continue
+            detections.append(
+                OcrDetection(
+                    box=BoundingBox(
+                        x0=int(round(float(bx0))),
+                        y0=int(round(float(by0))),
+                        x1=int(round(float(bx1))),
+                        y1=int(round(float(by1))),
+                    ),
+                    text="[ONNX_BURNIN_BOX]",
+                    confidence=max(0.0, min(1.0, float(f_scores[idx]))),
+                )
+            )
+        return detections
+
+
+class HybridBurnInOcrEngine:
+    """Fail-closed union of a primary OCR engine and an auxiliary burn-in detector."""
+
+    def __init__(self, primary: OcrEngine, detector: OcrEngine) -> None:
+        self._primary = primary
+        self._detector = detector
+
+    def detect(self, frame: NDArray[Any]) -> list[OcrDetection]:
+        combined = list(self._primary.detect(frame))
+        combined.extend(self._detector.detect(frame))
+        return combined
 
 
 def match_vietnamese_phi_patterns(text: str) -> list[str]:

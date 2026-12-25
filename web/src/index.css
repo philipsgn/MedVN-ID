@@ -1,15 +1,43 @@
 @import "tailwindcss";
 
+:root {
+  /* Nordic Winter Editorial Palette */
+  --nw-snow: #faf7f2;
+  --nw-parchment: #f2ece1;
+  --nw-surface: #ffffff;
+  --nw-pine: #143d2b;
+  --nw-pine-soft: #1e563d;
+  --nw-pine-wash: rgba(20, 61, 43, 0.08);
+  --nw-cranberry: #9e1b32;
+  --nw-cranberry-soft: #7f1528;
+  --nw-cranberry-wash: rgba(158, 27, 50, 0.09);
+  --nw-gold: #c89b3c;
+  --nw-gold-wash: rgba(200, 155, 60, 0.14);
+  --nw-ink: #141c18;
+  --nw-muted: #4a5d54;
+  --nw-border: #e2dacb;
+  --nw-border-strong: #cfc4b0;
+  --nw-bay: #0b0f14;
+
+  /* Fragma UI Motion Physics */
+  --fg-curve-settle: cubic-bezier(0.22, 1.3, 0.4, 1);
+  --fg-curve-spring: cubic-bezier(0.22, 1.65, 0.33, 1);
+  --fg-curve-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 @layer base {
   html,
   body {
-    background-color: #070b14;
-    color: #e2e8f0;
-    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background-color: var(--nw-snow);
+    color: var(--nw-ink);
+    font-family: "Atkinson Hyperlegible", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    line-height: 1.5;
+    overflow-x: hidden;
   }
 
-  .tabular {
-    font-variant-numeric: tabular-nums;
+  .font-editorial {
+    font-family: "Newsreader", Georgia, "Times New Roman", serif;
+    font-optical-sizing: auto;
   }
 
   .font-mono-tech {
@@ -18,18 +46,127 @@
   }
 }
 
-/* Custom hairline scrollbars for radiology console */
+/* Tactile Fragma UI surface & press tokens */
+.nw-card {
+  background-color: var(--nw-surface);
+  border: 1px solid var(--nw-border);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.9) inset,
+    0 1px 2px rgba(20, 28, 24, 0.04),
+    0 10px 28px -18px rgba(20, 61, 43, 0.14);
+}
+
+.nw-card-parchment {
+  background-color: var(--nw-parchment);
+  border: 1px solid var(--nw-border);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.65) inset;
+}
+
+.fg-press {
+  transition:
+    transform 0.22s var(--fg-curve-settle),
+    background-color 0.2s var(--fg-curve-smooth),
+    border-color 0.2s var(--fg-curve-smooth),
+    box-shadow 0.2s var(--fg-curve-smooth),
+    color 0.2s var(--fg-curve-smooth);
+}
+
+.fg-press:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+@keyframes fgRise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.fg-enter {
+  animation: fgRise 0.42s var(--fg-curve-smooth) both;
+}
+
+.fg-enter-d1 {
+  animation: fgRise 0.42s var(--fg-curve-smooth) 46ms both;
+}
+
+.fg-enter-d2 {
+  animation: fgRise 0.42s var(--fg-curve-smooth) 92ms both;
+}
+
+.fg-enter-d3 {
+  animation: fgRise 0.42s var(--fg-curve-smooth) 138ms both;
+}
+
+/* Subtle Nordic paper grain */
+.nw-paper-bg {
+  background-image:
+    radial-gradient(circle at 12% 4%, rgba(200, 155, 60, 0.08), transparent 36%),
+    radial-gradient(circle at 88% 8%, rgba(20, 61, 43, 0.06), transparent 40%),
+    radial-gradient(circle at 75% 88%, rgba(158, 27, 50, 0.045), transparent 38%);
+}
+
+/* Subtle winter snowfall */
+@keyframes nwSnowFall {
+  0% {
+    transform: translate3d(0, -8vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: var(--flake-opacity, 0.55);
+  }
+  88% {
+    opacity: var(--flake-opacity, 0.45);
+  }
+  100% {
+    transform: translate3d(var(--flake-drift, 18px), 108vh, 0) rotate(220deg);
+    opacity: 0;
+  }
+}
+
+.nw-flake {
+  position: fixed;
+  top: 0;
+  pointer-events: none;
+  z-index: 40;
+  animation: nwSnowFall var(--flake-dur, 18s) linear var(--flake-delay, 0s) infinite;
+  will-change: transform, opacity;
+}
+
+/* Editorial scrollbar */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: #070b14;
+  background: #f2ece1;
 }
 ::-webkit-scrollbar-thumb {
-  background: #1e293b;
+  background: #c7bba6;
   border-radius: 9999px;
+  border: 2px solid #f2ece1;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  background: #9f9076;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fg-enter,
+  .fg-enter-d1,
+  .fg-enter-d2,
+  .fg-enter-d3,
+  .nw-flake {
+    animation: none !important;
+    transform: none !important;
+  }
+  .nw-snow-root {
+    display: none !important;
+  }
+  .fg-press {
+    transition: none !important;
+  }
 }
