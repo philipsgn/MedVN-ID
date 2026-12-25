@@ -304,18 +304,6 @@ export default function App() {
           <QuarantineView onQueueChanged={() => void refreshMeta()} />
         )}
       </main>
-
-      <footer className="border-t border-[#E2DACB] bg-[#F2ECE1]/60 mt-8">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-[#4A5D54]">
-          <p>
-            <strong className="text-[#143D2B] font-editorial text-sm">MedDeID-VN</strong> · 2D
-            DICOM Privacy Workspace · Zero real patient PHI.
-          </p>
-          <p className="font-mono-tech text-[11px]">
-            In-memory {ttlMin}m auto-delete · Synthetic / redistributable data only
-          </p>
-        </div>
-      </footer>
     </div>
   );
 }
