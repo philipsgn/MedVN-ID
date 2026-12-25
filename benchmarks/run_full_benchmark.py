@@ -30,9 +30,11 @@ from benchmarks.baselines import (
 )
 from benchmarks.metrics import (
     clopper_pearson_ci,
+    cluster_bootstrap_ci,
     compute_anatomical_false_redaction,
     compute_box_recall,
     format_ci_pct,
+    format_cluster_ci_pct,
 )
 from benchmarks.synthetic_burnin import (
     EVAL_FONT_NAMES,
@@ -298,6 +300,8 @@ def _run_pixel_benchmark(
     full_emitted_redacted = 0
     full_emitted_spans = 0
     full_emitted_leaked = 0
+    sys_clusters: list[tuple[int, int]] = []
+    emitted_clusters: list[tuple[int, int]] = []
     full_reasons: Counter[str] = Counter()
     false_red_rates: list[float] = []
     central_lung_hits = 0
@@ -336,6 +340,7 @@ def _run_pixel_benchmark(
         # Full fail-closed gate (Stage 3 + 2nd-pass OCR).
         if pix_rep.quarantine_reasons:
             full_quarantined += 1
+            sys_clusters.append((0, tot))
             for r in pix_rep.quarantine_reasons:
                 full_reasons[r.value] += 1
             if quarantine_saved < 6:
@@ -349,6 +354,8 @@ def _run_pixel_benchmark(
             full_emitted_redacted += cov
             full_emitted_spans += tot
             full_emitted_leaked += tot - cov
+            sys_clusters.append((tot - cov, tot))
+            emitted_clusters.append((tot - cov, tot))
             if cov < tot:
                 span_texts = _trace_eval_span_texts(base_img, DEFAULT_SEED + idx, spans_per_image)
                 h, w = int(red_mask.shape[0]), int(red_mask.shape[1])
@@ -392,6 +399,14 @@ def _run_pixel_benchmark(
         else (0.0, 1.0)
     )
     sys_leak_ci = clopper_pearson_ci(full_emitted_leaked, total_spans)
+    sys_leak_cluster_ci = (
+        cluster_bootstrap_ci(sys_clusters, seed=DEFAULT_SEED) if sys_clusters else (0.0, 0.0)
+    )
+    emitted_leak_cluster_ci = (
+        cluster_bootstrap_ci(emitted_clusters, seed=DEFAULT_SEED)
+        if emitted_clusters
+        else (0.0, 1.0)
+    )
     q_ci = clopper_pearson_ci(full_quarantined, len(pairs))
     return {
         "images_evaluated": len(pairs),
@@ -404,7 +419,9 @@ def _run_pixel_benchmark(
         "emitted_redacted": full_emitted_redacted,
         "emitted_leaked": full_emitted_leaked,
         "emitted_leak_rate_ci_95": list(emitted_leak_ci),
+        "emitted_leak_rate_cluster_ci_95": list(emitted_leak_cluster_ci),
         "system_emitted_leak_vs_all_spans_ci_95": list(sys_leak_ci),
+        "system_emitted_leak_cluster_ci_95": list(sys_leak_cluster_ci),
         "mean_false_redaction_rate": float(np.mean(false_red_rates)) if false_red_rates else 0.0,
         "max_false_redaction_rate": float(np.max(false_red_rates)) if false_red_rates else 0.0,
         "central_lung_hits_on_passed": central_lung_hits,
@@ -466,6 +483,22 @@ def main() -> int:
             f"{format_ci_pct(r['all_removed'], r['all_total'])} | {r['tool_errors']} |"
         )
     q_fmt = format_ci_pct(pixel_res["full_quarantined_images"], pixel_res["images_evaluated"])
+    sys_c = pixel_res["system_emitted_leak_cluster_ci_95"]
+    em_c = pixel_res["emitted_leak_rate_cluster_ci_95"]
+    sys_cluster_fmt = format_cluster_ci_pct(
+        pixel_res["emitted_leaked"],
+        pixel_res["total_synthetic_spans"],
+        (float(sys_c[0]), float(sys_c[1])),
+    )
+    em_cluster_fmt = (
+        format_cluster_ci_pct(
+            pixel_res["emitted_leaked"],
+            pixel_res["emitted_spans"],
+            (float(em_c[0]), float(em_c[1])),
+        )
+        if pixel_res["emitted_spans"] > 0
+        else "`0` spans emitted"
+    )
     lines.extend(
         [
             "",
@@ -488,6 +521,14 @@ def main() -> int:
             (
                 f"- **Emitted leak rate vs all 1,000 spans (unit = per span):** "
                 f"{format_ci_pct(pixel_res['emitted_leaked'], pixel_res['total_synthetic_spans'])}"
+            ),
+            (
+                f"- **Emitted leak rate vs all 1,000 spans (per-image cluster bootstrap):** "
+                f"{sys_cluster_fmt}"
+            ),
+            (
+                f"- **Conditional emitted leak rate (passed spans, per-image cluster bootstrap):** "
+                f"{em_cluster_fmt}"
             ),
             (
                 "- **Anatomical False Redaction Rate (passed cases):** "

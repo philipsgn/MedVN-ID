@@ -45,6 +45,51 @@ def format_ci_pct(successes: int, trials: int, alpha: float = 0.05) -> str:
     return f"{successes}/{trials} ({point:.1f}%, 95% CI [{lo * 100.0:.2f}%, {hi * 100.0:.2f}%])"
 
 
+def cluster_bootstrap_ci(
+    clusters: Sequence[tuple[int, int]],
+    n_boot: int = 2000,
+    alpha: float = 0.05,
+    seed: int = 42,
+) -> tuple[float, float]:
+    """Return percentile cluster bootstrap (1 - alpha) CI resampling (successes, trials) units."""
+    if not clusters:
+        raise ValueError("clusters must be non-empty")
+    if n_boot <= 0:
+        raise ValueError("n_boot must be > 0")
+    if not (0.0 < alpha < 1.0):
+        raise ValueError("alpha must lie strictly between 0 and 1")
+
+    arr = np.asarray(clusters, dtype=np.float64)
+    if arr.ndim != 2 or arr.shape[1] != 2:
+        raise ValueError("Each cluster entry must be a (successes, trials) pair")
+    if np.any(arr[:, 1] < 0) or np.any(arr[:, 0] < 0) or np.any(arr[:, 0] > arr[:, 1]):
+        raise ValueError("Cluster pairs must satisfy 0 <= successes <= trials")
+    if float(np.sum(arr[:, 1])) <= 0.0:
+        raise ValueError("Total trials across clusters must be > 0")
+
+    n_clusters = int(arr.shape[0])
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, n_clusters, size=(n_boot, n_clusters))
+    succ_sums = arr[idx, 0].sum(axis=1)
+    trial_sums = arr[idx, 1].sum(axis=1)
+    valid = trial_sums > 0
+    if not np.any(valid):
+        return 0.0, 0.0
+    props = succ_sums[valid] / trial_sums[valid]
+    lo = float(np.percentile(props, (alpha / 2.0) * 100.0))
+    hi = float(np.percentile(props, (1.0 - alpha / 2.0) * 100.0))
+    return max(0.0, min(1.0, lo)), max(0.0, min(1.0, hi))
+
+
+def format_cluster_ci_pct(successes: int, trials: int, ci: tuple[float, float]) -> str:
+    """Format k/n proportion with cluster bootstrap 95% CI as percentage text."""
+    point = (successes / trials) * 100.0 if trials > 0 else 0.0
+    return (
+        f"{successes}/{trials} ({point:.2f}%, "
+        f"cluster 95% CI [{ci[0] * 100.0:.2f}%, {ci[1] * 100.0:.2f}%])"
+    )
+
+
 def compute_box_recall(
     gt_boxes: Sequence[BoundingBox],
     redaction_mask: NDArray[Any],

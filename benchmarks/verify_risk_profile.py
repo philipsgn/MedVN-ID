@@ -17,7 +17,12 @@ from pydicom import dcmread
 from pydicom.dataset import Dataset
 from pydicom.tag import Tag
 
-from benchmarks.metrics import clopper_pearson_ci, compute_box_recall, format_ci_pct
+from benchmarks.metrics import (
+    clopper_pearson_ci,
+    cluster_bootstrap_ci,
+    compute_box_recall,
+    format_ci_pct,
+)
 from benchmarks.run_full_benchmark import BENCHMARK_KEY, OUT_DIR, _trace_eval_span_texts
 from benchmarks.synthetic_burnin import generate_burnin_dicom
 from meddeid_vn.config import ProfileConfig, load_profile
@@ -79,6 +84,8 @@ def _run_nih_cxr_check(
     full_emitted_redacted = 0
     full_emitted_spans = 0
     full_emitted_leaked = 0
+    sys_clusters: list[tuple[int, int]] = []
+    emitted_clusters: list[tuple[int, int]] = []
     full_reasons: Counter[str] = Counter()
 
     nosec_passed = 0
@@ -116,6 +123,7 @@ def _run_nih_cxr_check(
 
         if pix_rep.quarantine_reasons:
             full_quarantined += 1
+            sys_clusters.append((0, tot))
             for r in pix_rep.quarantine_reasons:
                 full_reasons[r.value] += 1
         else:
@@ -123,6 +131,8 @@ def _run_nih_cxr_check(
             full_emitted_redacted += cov
             full_emitted_spans += tot
             full_emitted_leaked += tot - cov
+            sys_clusters.append((tot - cov, tot))
+            emitted_clusters.append((tot - cov, tot))
             if cov < tot:
                 span_texts = _trace_eval_span_texts(base_img, NIH_SEED + idx, spans_per_image)
                 h, w = int(red_mask.shape[0]), int(red_mask.shape[1])
@@ -165,6 +175,14 @@ def _run_nih_cxr_check(
         else (0.0, 1.0)
     )
     sys_leak_ci = clopper_pearson_ci(full_emitted_leaked, total_spans)
+    sys_leak_cluster_ci = (
+        cluster_bootstrap_ci(sys_clusters, seed=NIH_SEED) if sys_clusters else (0.0, 0.0)
+    )
+    emitted_leak_cluster_ci = (
+        cluster_bootstrap_ci(emitted_clusters, seed=NIH_SEED)
+        if emitted_clusters
+        else (0.0, 1.0)
+    )
     q_ci = clopper_pearson_ci(full_quarantined, len(sampled))
     return {
         "dataset": "NIH ChestX-ray14 images_001 (CC0)",
@@ -179,7 +197,9 @@ def _run_nih_cxr_check(
         "emitted_redacted": full_emitted_redacted,
         "emitted_leaked": full_emitted_leaked,
         "emitted_leak_rate_ci_95": list(emitted_leak_ci),
+        "emitted_leak_rate_cluster_ci_95": list(emitted_leak_cluster_ci),
         "system_emitted_leak_vs_all_spans_ci_95": list(sys_leak_ci),
+        "system_emitted_leak_cluster_ci_95": list(sys_leak_cluster_ci),
         "ablation_no_second_pass": {
             "passed_images": nosec_passed,
             "emitted_spans": nosec_emitted_spans,

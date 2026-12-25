@@ -14,8 +14,10 @@ from pydicom.uid import UID, ExplicitVRLittleEndian
 from benchmarks.baselines import evaluate_metadata_systems
 from benchmarks.metrics import (
     clopper_pearson_ci,
+    cluster_bootstrap_ci,
     compute_anatomical_false_redaction,
     compute_box_recall,
+    format_cluster_ci_pct,
 )
 from benchmarks.synthetic_burnin import (
     EVAL_FONT_NAMES,
@@ -94,6 +96,25 @@ def test_clopper_pearson_ci_exact_bounds() -> None:
         clopper_pearson_ci(5, 0)
     with pytest.raises(ValueError):
         clopper_pearson_ci(6, 5)
+
+
+def test_cluster_bootstrap_ci_deterministic_and_bounds() -> None:
+    assert cluster_bootstrap_ci([(0, 8), (0, 8), (0, 8)], n_boot=500, seed=42) == (0.0, 0.0)
+    assert cluster_bootstrap_ci([(8, 8), (8, 8), (8, 8)], n_boot=500, seed=42) == (1.0, 1.0)
+
+    clusters = [(1, 8)] * 3 + [(0, 8)] * 247
+    lo_a, hi_a = cluster_bootstrap_ci(clusters, n_boot=1000, seed=42)
+    lo_b, hi_b = cluster_bootstrap_ci(clusters, n_boot=1000, seed=42)
+    assert (lo_a, hi_a) == (lo_b, hi_b)
+    assert 0.0 <= lo_a <= (3 / 2000) <= hi_a <= 1.0
+
+    with pytest.raises(ValueError):
+        cluster_bootstrap_ci([])
+    with pytest.raises(ValueError):
+        cluster_bootstrap_ci([(9, 8)])
+
+    formatted = format_cluster_ci_pct(3, 2000, (0.0, 0.0035))
+    assert formatted == "3/2000 (0.15%, cluster 95% CI [0.00%, 0.35%])"
 
 
 def test_anatomical_false_redaction_and_central_lung() -> None:

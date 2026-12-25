@@ -35,7 +35,7 @@ Run real tools on the exact same held-out evaluation sets:
 
 ## 3. Metrics & Statistical Reporting
 
-Every proportion MUST include **Clopper-Pearson 95% confidence interval**, sample size `n`, and unit of analysis.
+Every proportion MUST include **Clopper-Pearson 95% confidence interval**, sample size `n`, and unit of analysis. When multiple PHI spans are nested within the same image, **per-image cluster bootstrap 95% CI** (`cluster_bootstrap_ci`, fixed seed) is reported alongside exact Clopper-Pearson 95% CI to account for intra-image correlation.
 
 | Metric | Unit of Analysis | Definition / Notes |
 | --- | --- | --- |
