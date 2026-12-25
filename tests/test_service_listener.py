@@ -78,6 +78,7 @@ def test_api_health_includes_disclaimer_banner_and_ttl() -> None:
     assert resp.status_code == 200
     body = resp.json()
     assert body["status"] == "ok"
+    assert body["ocr_engine_mode"] == "rapidocr"
     assert body["ttl_seconds"] == 900
     assert "Nghị định 13/2023/NĐ-CP" in body["banner"]
 
@@ -264,3 +265,23 @@ def test_api_cors_synthetic_demo_previews_and_benchmark_risk(
     bench_body = bench.json()
     assert bench_body["executed"] is True
     assert bench_body["risk_verification"] == {"liver_us_107_e2e": []}
+
+
+def test_api_hybrid_onnx_missing_model_fails_closed_to_quarantine(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+
+    from api.app import create_app
+
+    monkeypatch.setenv("MEDDEID_K_PROJECT", TEST_KEY.decode("utf-8"))
+    monkeypatch.delenv("MEDDEID_ONNX_MODEL_PATH", raising=False)
+    client = TestClient(create_app(profile_path=PROFILE_PATH, ttl_seconds=900))
+
+    resp = client.post("/demo/synthetic?ocr_mode=hybrid_onnx")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "QUARANTINE"
+    assert "PIXEL_DECODE_OR_OCR_ERROR" in body["reasons"]

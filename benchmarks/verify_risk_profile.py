@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import platform
@@ -28,7 +29,7 @@ from benchmarks.synthetic_burnin import generate_burnin_dicom
 from meddeid_vn.config import ProfileConfig, load_profile
 from meddeid_vn.metadata import filter_metadata
 from meddeid_vn.models import QuarantineReason
-from meddeid_vn.pixel import RapidOcrAdapter, redact_burned_in_text
+from meddeid_vn.pixel import OcrEngine, OcrMode, build_ocr_engine, redact_burned_in_text
 from meddeid_vn.quarantine import run_deid_pipeline
 
 NIH_IMAGES_DIR = Path("data/raw/images_001_nih/images")
@@ -60,7 +61,7 @@ def _count_private_tags(ds: Dataset) -> int:
 
 def _run_nih_cxr_check(
     profile: ProfileConfig,
-    engine: RapidOcrAdapter,
+    engine: OcrEngine,
     n_images: int = 125,
     spans_per_image: int = 8,
     size: int = 800,
@@ -212,7 +213,7 @@ def _run_nih_cxr_check(
     }
 
 
-def _run_liver_us_check(profile: ProfileConfig, engine: RapidOcrAdapter) -> list[dict[str, Any]]:
+def _run_liver_us_check(profile: ProfileConfig, engine: OcrEngine) -> list[dict[str, Any]]:
     dcm_files = sorted(LIVER_US_DIR.glob("*.dcm"))
     if not dcm_files:
         raise RuntimeError(f"No .dcm files found in {LIVER_US_DIR}")
@@ -286,15 +287,34 @@ def _run_liver_us_check(profile: ProfileConfig, engine: RapidOcrAdapter) -> list
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Verify NIH 1,000-span & LiverUS-107 E2E.")
+    parser.add_argument(
+        "--onnx-model",
+        type=Path,
+        default=None,
+        help="Optional ONNX detector path.",
+    )
+    parser.add_argument(
+        "--out-suffix",
+        type=str,
+        default="",
+        help="Optional report suffix (e.g. v4).",
+    )
+    args = parser.parse_args()
+
     profile = load_profile("profiles/vn_strict_v1.yaml")
-    engine = RapidOcrAdapter()
+    ocr_mode: OcrMode = "hybrid_onnx" if args.onnx_model is not None else "rapidocr"
+    engine = build_ocr_engine(mode=ocr_mode, onnx_model_path=args.onnx_model)
+    suffix = f"_{args.out_suffix.strip()}" if args.out_suffix.strip() else ""
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
     nih_res = _run_nih_cxr_check(profile, engine, n_images=125, spans_per_image=8)
     us_rows = _run_liver_us_check(profile, engine)
 
     combined: dict[str, Any] | None = None
-    latest_path = OUT_DIR / "latest_report.json"
+    latest_path = OUT_DIR / f"latest_report{suffix}.json"
+    if not latest_path.exists():
+        latest_path = OUT_DIR / "latest_report.json"
     if latest_path.exists():
         latest = json.loads(latest_path.read_text(encoding="utf-8"))
         mont = latest["pixel_1000_span"]
@@ -326,13 +346,14 @@ def main() -> int:
     hw = f"{platform.processor()} ({os.cpu_count()} logical cores, {platform.system()})"
     payload = {
         "profile": f"{profile.profile_id}@{profile.version}",
+        "ocr_engine_mode": ocr_mode,
         "redaction_padding_px": profile.quarantine.redaction_padding_px,
         "hardware": hw,
         "nih_1000_span": nih_res,
         "combined_cxr_2000_spans": combined,
         "liver_us_107_e2e": us_rows,
     }
-    out_path = OUT_DIR / "risk_verification.json"
+    out_path = OUT_DIR / f"risk_verification{suffix}.json"
     out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
     print("\n=== RISK VERIFICATION SUMMARY ===")

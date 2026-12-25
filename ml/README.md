@@ -25,6 +25,8 @@ engine = HybridBurnInOcrEngine(
 
 ## Quick Run on Kaggle Notebook (GPU T4 / P100)
 
+Use the 1-click notebook [kaggle_burnin_t4.ipynb](kaggle_burnin_t4.ipynb) or run the CLI directly:
+
 ```bash
 pip install ultralytics onnxruntime
 python -m ml.kaggle_train_burnin_detector \

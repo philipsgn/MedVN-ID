@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pytest
 import yaml
 from numpy.typing import NDArray
 from pydicom.dataset import Dataset, FileMetaDataset
@@ -16,8 +17,13 @@ from meddeid_vn.models import QuarantineReason
 from meddeid_vn.pixel import (
     BoundingBox,
     HybridBurnInOcrEngine,
+    NoOpOcrEngine,
     OcrDetection,
+    OcrEngineConfigError,
     OnnxBurnInDetector,
+    RapidOcrAdapter,
+    build_ocr_engine,
+    build_ocr_engine_from_env,
     redact_burned_in_text,
 )
 from ml.dataset_builder import build_yolo_burnin_dataset
@@ -162,3 +168,51 @@ def test_hybrid_engine_redacts_missed_box_and_quarantines_residual() -> None:
         HybridBurnInOcrEngine(_EmptyPrimary(), _DetectorStub(persist_pass2=True)),
     )
     assert QuarantineReason.RESIDUAL_TEXT_SECOND_PASS in rep_quar.quarantine_reasons
+
+
+def test_build_ocr_engine_factory_modes_and_fail_closed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    noop = build_ocr_engine("noop")
+    assert isinstance(noop, NoOpOcrEngine)
+    assert noop.detect(np.zeros((16, 16), dtype=np.uint8)) == []
+
+    rapid = build_ocr_engine("rapidocr")
+    assert isinstance(rapid, RapidOcrAdapter)
+
+    seen_paths: list[str] = []
+
+    class _StubDetector:
+        def __init__(self, model_path: str | Path, conf_threshold: float = 0.25) -> None:
+            seen_paths.append(str(model_path))
+
+        def detect(self, frame: NDArray[Any]) -> list[OcrDetection]:
+            return []
+
+    monkeypatch.setattr("meddeid_vn.pixel.OnnxBurnInDetector", _StubDetector)
+
+    dummy_onnx = tmp_path / "dummy.onnx"
+    dummy_onnx.write_bytes(b"placeholder")
+    hybrid = build_ocr_engine("hybrid_onnx", dummy_onnx)
+    assert isinstance(hybrid, HybridBurnInOcrEngine)
+    assert seen_paths == [str(dummy_onnx)]
+
+    with pytest.raises(OcrEngineConfigError):
+        build_ocr_engine("hybrid_onnx", None)
+    with pytest.raises(OcrEngineConfigError):
+        build_ocr_engine("hybrid_onnx", tmp_path / "missing.onnx")
+    with pytest.raises(OcrEngineConfigError):
+        build_ocr_engine("unknown_mode")  # type: ignore[arg-type]
+
+    auto_missing, mode_missing = build_ocr_engine_from_env(
+        env={"MEDDEID_OCR_MODE": "auto", "MEDDEID_ONNX_MODEL_PATH": str(tmp_path / "missing.onnx")}
+    )
+    assert isinstance(auto_missing, RapidOcrAdapter)
+    assert mode_missing == "rapidocr"
+
+    auto_present, mode_present = build_ocr_engine_from_env(
+        env={"MEDDEID_OCR_MODE": "auto", "MEDDEID_ONNX_MODEL_PATH": str(dummy_onnx)}
+    )
+    assert isinstance(auto_present, HybridBurnInOcrEngine)
+    assert mode_present == "hybrid_onnx"

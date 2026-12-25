@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import copy
 import json
 import os
@@ -44,7 +45,13 @@ from benchmarks.synthetic_burnin import (
 )
 from meddeid_vn.config import DEFAULT_SEED, ProfileConfig, load_profile
 from meddeid_vn.models import QuarantineReason
-from meddeid_vn.pixel import OcrDetection, RapidOcrAdapter, redact_burned_in_text
+from meddeid_vn.pixel import (
+    OcrDetection,
+    OcrEngine,
+    OcrMode,
+    build_ocr_engine,
+    redact_burned_in_text,
+)
 from meddeid_vn.quarantine import ALLOWED_2D_MODALITIES, run_deid_pipeline
 
 BENCHMARK_KEY = b"benchmark-only-synthetic-key-0001"
@@ -282,11 +289,11 @@ def _trace_eval_span_texts(
 
 def _run_pixel_benchmark(
     profile: ProfileConfig,
+    engine: OcrEngine,
     spans_per_image: int = 8,
     max_images: int = 125,
 ) -> dict[str, Any]:
     pairs = _load_heldout_montgomery(MONTGOMERY_ROOT)[:max_images]
-    engine = RapidOcrAdapter()
     gallery_dir = OUT_DIR / "failure_gallery"
     gallery_dir.mkdir(parents=True, exist_ok=True)
     quarantine_saved = 0
@@ -441,16 +448,35 @@ def _run_pixel_benchmark(
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Run full MedDeID-VN real + 1,000-span benchmark.")
+    parser.add_argument(
+        "--onnx-model",
+        type=Path,
+        default=None,
+        help="Optional ONNX detector path.",
+    )
+    parser.add_argument(
+        "--out-suffix",
+        type=str,
+        default="",
+        help="Optional report suffix (e.g. v4).",
+    )
+    args = parser.parse_args()
+
     profile = load_profile("profiles/vn_strict_v1.yaml")
     OUT_DIR.mkdir(parents=True, exist_ok=True)
+    ocr_mode: OcrMode = "hybrid_onnx" if args.onnx_model is not None else "rapidocr"
+    engine = build_ocr_engine(mode=ocr_mode, onnx_model_path=args.onnx_model)
+    suffix = f"_{args.out_suffix.strip()}" if args.out_suffix.strip() else ""
 
     sample, mod_counts = _collect_pseudo_phi_sample(PSEUDO_PHI_ROOT, n_3d=128)
     meta_rows, rejected_3d, total_3d = _run_metadata_benchmark(sample, profile)
-    pixel_res = _run_pixel_benchmark(profile, spans_per_image=8, max_images=125)
+    pixel_res = _run_pixel_benchmark(profile, engine=engine, spans_per_image=8, max_images=125)
 
     hw = f"{platform.processor()} ({os.cpu_count()} logical cores, {platform.system()})"
     payload = {
         "profile": f"{profile.profile_id}@{profile.version}",
+        "ocr_engine_mode": ocr_mode,
         "seed": DEFAULT_SEED,
         "hardware": hw,
         "pseudo_phi_sample_modalities": mod_counts,
@@ -461,7 +487,10 @@ def main() -> int:
         "pixel_1000_span": pixel_res,
         "rsna_ctp_executed": False,
     }
-    (OUT_DIR / "latest_report.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    (OUT_DIR / f"latest_report{suffix}.json").write_text(
+        json.dumps(payload, indent=2),
+        encoding="utf-8",
+    )
 
     lines = [
         "# MedDeID-VN Full Real Benchmark Report",
@@ -552,7 +581,7 @@ def main() -> int:
         ]
     )
     md = "\n".join(lines) + "\n"
-    (OUT_DIR / "latest_report.md").write_text(md, encoding="utf-8")
+    (OUT_DIR / f"latest_report{suffix}.md").write_text(md, encoding="utf-8")
     print(md)
     return 0
 

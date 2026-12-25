@@ -6,9 +6,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
-- **Cluster bootstrap 95% CI:** Added `cluster_bootstrap_ci` and `format_cluster_ci_pct` in `benchmarks/metrics.py` (`tests/test_benchmarks.py`), wired per-image cluster intervals into `benchmarks/run_full_benchmark.py` and `benchmarks/verify_risk_profile.py`, and documented intra-image correlation reporting in `docs/BENCHMARK_PROTOCOL.md`.
-- **Governance & AI agents:** `AGENTS.md`, `CLAUDE.md`, `.agents/rules/` (01–03), `.agents/workflows/` (01–04), `.agents/skills/` (`codex-verify`, `dicom-deid-guard`, `meddeid-architecture-review`), and `.gitignore`.
-- **Modular specs (`< 8 KB` each):** `README.md`, `docs/CHECKLIST.md`, `docs/ARCHITECTURE_AND_PIPELINE.md`, `docs/DICOM_PROFILE_AND_CRYPTO.md`, `docs/BENCHMARK_PROTOCOL.md`, `docs/DATASET_CHECKLIST.md`, `docs/DATA_AND_COMPLIANCE.md`, `docs/DECISIONS.md` (`ADR-001`–`006`), `docs/BUG_LOG.md`.
+- **Phase 1 OCR Factory & Kaggle T4 notebook:** Added `OcrMode`, `OcrEngineConfigError`, `NoOpOcrEngine`, `build_ocr_engine`, and `build_ocr_engine_from_env` in `src/meddeid_vn/pixel.py`; wired `hybrid_onnx` / `--onnx-model` across `cli.py`, `worker/tasks.py`, `api/app.py` (exposes `ocr_engine_mode` on `/health`, fail-closed `PIXEL_DECODE_OR_OCR_ERROR`), and benchmark runners (`--out-suffix`); added `ml/kaggle_burnin_t4.ipynb` and factory/API tests (`61/61`).
+- **Cluster bootstrap 95% CI:** Added `cluster_bootstrap_ci` / `format_cluster_ci_pct` (`benchmarks/metrics.py`), wired into runners, documented in `docs/BENCHMARK_PROTOCOL.md`.
+- **Governance & AI agents:** `AGENTS.md`, `CLAUDE.md`, `.agents/rules/`, `.agents/workflows/`, `.agents/skills/`, `.gitignore`.
+- **Modular specs (`< 8 KB`):** `README.md`, `docs/*.md` (`ADR-001`–`008`, `BUG_LOG.md`, `CHECKLIST.md`, `BENCHMARK_RESULTS.md`).
 - **Phase 1 scaffold & CI (`Python 3.12` + `uv`):** `.python-version`, `pyproject.toml`, `uv.lock`, `.env.example`, `profiles/vn_strict_v1.yaml` (incl. US ROI geometry tags), `src/meddeid_vn/` (`config.py`, `models.py`, `cli.py`), `tests/test_foundation.py`, `.github/workflows/ci.yml`.
 - **Core pipeline Stages 1–6 (TDD, 37 tests):**
   - Stage 1 `metadata.py`: recursive whitelist, drops Private/`60xx`/`50xx`/`0088,0200`/free-text/File Meta, sets `0012,0062`/`0012,0063`, `UNKNOWN_TAG_REVIEW`.

@@ -27,7 +27,11 @@ from meddeid_vn.crypto import (
     load_project_key,
 )
 from meddeid_vn.models import AuditRecord, PipelineResult, PipelineStatus, QuarantineReason
-from meddeid_vn.pixel import OcrDetection, OcrEngine, RapidOcrAdapter
+from meddeid_vn.pixel import (
+    OcrEngineConfigError,
+    OcrMode,
+    build_ocr_engine_from_env,
+)
 from meddeid_vn.quarantine import evaluate_quarantine_gate, run_deid_pipeline
 
 DEFAULT_TTL_SECONDS = 900
@@ -41,11 +45,6 @@ DEFAULT_CORS_ORIGINS = (
     "http://127.0.0.1:4173",
     "http://localhost:8000",
 )
-
-
-class _NoOpOcrEngine:
-    def detect(self, frame: object) -> list[OcrDetection]:
-        return []
 
 
 class ReviewRequest(BaseModel):
@@ -318,9 +317,16 @@ def create_app(
     bench_path = Path(benchmark_json_path)
     risk_path = Path(risk_json_path)
 
+    def _default_ocr_mode() -> str:
+        raw_mode = os.environ.get("MEDDEID_OCR_MODE", "rapidocr").strip().lower() or "rapidocr"
+        raw_onnx = os.environ.get("MEDDEID_ONNX_MODEL_PATH", "").strip()
+        if raw_mode in ("hybrid_onnx", "auto") and raw_onnx and Path(raw_onnx).is_file():
+            return "hybrid_onnx"
+        return "rapidocr"
+
     def _process_dataset(
         ds: Dataset,
-        ocr_mode: Literal["rapidocr", "noop"],
+        ocr_mode: OcrMode,
         strict_full_image: bool,
     ) -> dict[str, Any]:
         try:
@@ -340,7 +346,23 @@ def create_app(
                 "banner": DISCLAIMER_BANNER,
             }
 
-        ocr_engine: OcrEngine = RapidOcrAdapter() if ocr_mode == "rapidocr" else _NoOpOcrEngine()
+        try:
+            ocr_engine, _ = build_ocr_engine_from_env(mode=ocr_mode)
+        except OcrEngineConfigError:
+            case_id = hash_case_id(key, f"ocr_cfg:{ocr_mode}")
+            held = evaluate_quarantine_gate(
+                case_id,
+                profile,
+                [QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR],
+            )
+            store.put_quarantine(held, [])
+            return {
+                **held.model_dump(),
+                "has_preview": False,
+                "diff_summary": None,
+                "ttl_seconds": ttl_seconds,
+                "banner": DISCLAIMER_BANNER,
+            }
         before_arr: np.ndarray[Any, Any] | None = None
         try:
             before_arr = np.asarray(ds.pixel_array).copy()
@@ -404,6 +426,7 @@ def create_app(
         return {
             "status": "ok",
             "profile_version": profile_version,
+            "ocr_engine_mode": _default_ocr_mode(),
             "ttl_seconds": ttl_seconds,
             "in_memory_only": True,
             "banner": DISCLAIMER_BANNER,
@@ -412,7 +435,7 @@ def create_app(
     @app.post("/deidentify")
     async def deidentify(
         file: UploadFile = File(...),  # noqa: B008
-        ocr_mode: Literal["rapidocr", "noop"] = Query(default="rapidocr"),
+        ocr_mode: OcrMode = Query(default="rapidocr"),  # noqa: B008
         strict_full_image: bool = Query(default=False),
     ) -> dict[str, Any]:
         raw_bytes = await file.read()
@@ -451,7 +474,7 @@ def create_app(
 
     @app.post("/demo/synthetic")
     def demo_synthetic(
-        ocr_mode: Literal["rapidocr", "noop"] = Query(default="rapidocr"),
+        ocr_mode: OcrMode = Query(default="rapidocr"),  # noqa: B008
         strict_full_image: bool = Query(default=False),
     ) -> dict[str, Any]:
         ds = _make_synthetic_demo_dicom()

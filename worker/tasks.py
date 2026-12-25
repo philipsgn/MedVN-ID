@@ -5,21 +5,15 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Literal
 
 from celery import Celery  # type: ignore[import-untyped]
 
 from meddeid_vn.audit import build_audit_sink_from_env, process_dicom_file
 from meddeid_vn.config import load_profile
 from meddeid_vn.crypto import InvalidProjectKeyError, validate_project_key
-from meddeid_vn.pixel import OcrDetection, OcrEngine, RapidOcrAdapter
+from meddeid_vn.pixel import OcrMode, build_ocr_engine_from_env
 
 DEFAULT_REDIS_URL = "redis://redis:6379/0"
-
-
-class _NoOpOcrEngine:
-    def detect(self, frame: object) -> list[OcrDetection]:
-        return []
 
 
 def _build_celery_app() -> Celery:
@@ -44,7 +38,8 @@ def execute_deid_job(
     quarantine_dir: str,
     profile_path: str = "profiles/vn_strict_v1.yaml",
     audit_log_path: str = "data/output/audit.jsonl",
-    ocr_mode: Literal["rapidocr", "noop"] = "rapidocr",
+    ocr_mode: OcrMode = "rapidocr",
+    onnx_model_path: str | None = None,
     strict_full_image: bool = False,
     run_dciodvfy: bool = False,
     env: Mapping[str, str] | None = None,
@@ -59,7 +54,11 @@ def execute_deid_job(
     except InvalidProjectKeyError:
         key = b""
 
-    engine: OcrEngine = RapidOcrAdapter() if ocr_mode == "rapidocr" else _NoOpOcrEngine()
+    engine, _ = build_ocr_engine_from_env(
+        mode=ocr_mode,
+        onnx_model_path=onnx_model_path,
+        env=mapping,
+    )
     sink = build_audit_sink_from_env(Path(audit_log_path), env=mapping)
 
     result = process_dicom_file(
@@ -83,7 +82,8 @@ def deidentify_file_task(
     quarantine_dir: str,
     profile_path: str = "profiles/vn_strict_v1.yaml",
     audit_log_path: str = "data/output/audit.jsonl",
-    ocr_mode: Literal["rapidocr", "noop"] = "rapidocr",
+    ocr_mode: OcrMode = "rapidocr",
+    onnx_model_path: str | None = None,
     strict_full_image: bool = False,
     run_dciodvfy: bool = False,
 ) -> dict[str, object]:
@@ -95,6 +95,7 @@ def deidentify_file_task(
         profile_path=profile_path,
         audit_log_path=audit_log_path,
         ocr_mode=ocr_mode,
+        onnx_model_path=onnx_model_path,
         strict_full_image=strict_full_image,
         run_dciodvfy=run_dciodvfy,
     )

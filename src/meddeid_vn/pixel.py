@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import copy
 import importlib
+import os
 import re
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 import numpy as np
 from numpy.typing import NDArray
@@ -308,6 +310,89 @@ class HybridBurnInOcrEngine:
         combined = list(self._primary.detect(frame))
         combined.extend(self._detector.detect(frame))
         return combined
+
+
+OcrMode = Literal["rapidocr", "hybrid_onnx", "noop"]
+
+
+class OcrEngineConfigError(ValueError):
+    """Raised when an OCR engine mode or ONNX artifact path is invalid."""
+
+
+class NoOpOcrEngine:
+    """Deterministic empty OCR engine (unit tests/dry metadata runs only)."""
+
+    def detect(self, frame: NDArray[Any]) -> list[OcrDetection]:
+        return []
+
+
+def build_ocr_engine(
+    mode: OcrMode = "rapidocr",
+    onnx_model_path: str | Path | None = None,
+    *,
+    scan_border_strips: bool = True,
+    conf_threshold: float = 0.25,
+) -> OcrEngine:
+    """Construct a Stage 3 OCR engine strategy from an explicit mode and artifact path."""
+    if mode == "noop":
+        return NoOpOcrEngine()
+    if mode == "rapidocr":
+        return RapidOcrAdapter(scan_border_strips=scan_border_strips)
+    if mode == "hybrid_onnx":
+        raw_path = str(onnx_model_path).strip() if onnx_model_path is not None else ""
+        if not raw_path or not Path(raw_path).is_file():
+            raise OcrEngineConfigError(
+                "hybrid_onnx mode requires an existing ONNX model file"
+            )
+        return HybridBurnInOcrEngine(
+            primary=RapidOcrAdapter(scan_border_strips=scan_border_strips),
+            detector=OnnxBurnInDetector(model_path=raw_path, conf_threshold=conf_threshold),
+        )
+    raise OcrEngineConfigError(f"Unsupported OCR mode: {mode}")
+
+
+def build_ocr_engine_from_env(
+    mode: str | None = None,
+    onnx_model_path: str | Path | None = None,
+    *,
+    env: Mapping[str, str] | None = None,
+    scan_border_strips: bool = True,
+    conf_threshold: float = 0.25,
+) -> tuple[OcrEngine, OcrMode]:
+    """Resolve and build a Stage 3 OCR engine from explicit args or environment variables."""
+    mapping = env if env is not None else os.environ
+    raw_mode = (
+        mode if mode is not None else mapping.get("MEDDEID_OCR_MODE", "rapidocr")
+    ).strip().lower() or "rapidocr"
+    raw_path: str | Path | None
+    if onnx_model_path is not None:
+        raw_path = str(onnx_model_path).strip() or None
+    else:
+        raw_path = mapping.get("MEDDEID_ONNX_MODEL_PATH", "").strip() or None
+
+    resolved_mode: OcrMode
+    if raw_mode == "auto":
+        resolved_mode = (
+            "hybrid_onnx"
+            if raw_path is not None and Path(raw_path).is_file()
+            else "rapidocr"
+        )
+    elif raw_mode == "rapidocr":
+        resolved_mode = "rapidocr"
+    elif raw_mode == "hybrid_onnx":
+        resolved_mode = "hybrid_onnx"
+    elif raw_mode == "noop":
+        resolved_mode = "noop"
+    else:
+        raise OcrEngineConfigError(f"Unsupported OCR mode: {raw_mode}")
+
+    engine = build_ocr_engine(
+        mode=resolved_mode,
+        onnx_model_path=raw_path,
+        scan_border_strips=scan_border_strips,
+        conf_threshold=conf_threshold,
+    )
+    return engine, resolved_mode
 
 
 def match_vietnamese_phi_patterns(text: str) -> list[str]:

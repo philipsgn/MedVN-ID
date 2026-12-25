@@ -5,23 +5,14 @@ from __future__ import annotations
 import argparse
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
 
-from numpy.typing import NDArray
 from pydantic import ValidationError
 
 from meddeid_vn import __version__
 from meddeid_vn.audit import JsonlAuditSink, export_batch_report, process_dicom_file
 from meddeid_vn.config import load_profile
 from meddeid_vn.crypto import InvalidProjectKeyError, load_project_key
-from meddeid_vn.pixel import OcrDetection, OcrEngine, RapidOcrAdapter
-
-
-class _NoOpOcrEngine:
-    """Deterministic empty OCR engine (unit tests/dry metadata runs only)."""
-
-    def detect(self, frame: NDArray[Any]) -> list[OcrDetection]:
-        return []
+from meddeid_vn.pixel import OcrEngineConfigError, build_ocr_engine_from_env
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -70,9 +61,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run_parser.add_argument(
         "--ocr",
-        choices=("rapidocr", "noop"),
+        choices=("rapidocr", "hybrid_onnx", "noop"),
         default="rapidocr",
-        help="OCR engine backend (use rapidocr for real burn-in checks).",
+        help="OCR engine backend (rapidocr, hybrid_onnx, or noop).",
+    )
+    run_parser.add_argument(
+        "--onnx-model",
+        default="",
+        help="Path to ONNX burn-in detector model for hybrid_onnx mode.",
     )
     run_parser.add_argument(
         "--strict-full-image",
@@ -125,9 +121,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             print("ERROR: no input files found")
             return 1
 
-        ocr_engine: OcrEngine = (
-            RapidOcrAdapter() if args.ocr == "rapidocr" else _NoOpOcrEngine()
-        )
+        try:
+            ocr_engine, _ = build_ocr_engine_from_env(
+                mode=args.ocr,
+                onnx_model_path=args.onnx_model or None,
+            )
+        except OcrEngineConfigError as exc:
+            print(f"ERROR: {exc}")
+            return 1
         sink = JsonlAuditSink(args.audit_log)
         results = [
             process_dicom_file(
