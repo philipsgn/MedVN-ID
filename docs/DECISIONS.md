@@ -61,7 +61,7 @@ Record every non-trivial architectural, safety, or governance decision here. Nev
 - **Date:** 2026-12-23 (updated 2026-12-25: Nordic Winter Editorial redesign)
 - **Status:** Accepted
 - **Context:** Streamlit (`ui/app.py`) lacked layout ergonomics, and the initial dark-cyan dashboard felt generic and research-paper-heavy instead of a clinical Data Engineering product.
-- **Decision:** Remove `ui/` and `streamlit`; build a standalone English SPA in `web/` (Vite, React 18, TypeScript strict, Tailwind CSS v4, `lucide-react`) using the Nordic Winter Editorial palette (`#FAF7F2`/`#143D2B`/`#9E1B32`/`#C89B3C`), `fragma-ui` spring motion tokens, `prefers-reduced-motion`-safe snowfall toggle, and product-first top navigation (`De-ID Workspace` default, `Quarantine Desk`, `Pipeline & AI Models`, `System Verification`). Served via `nginx:alpine` in Docker.
+- **Decision:** Remove `ui/` and `streamlit`; build a standalone English SPA in `web/` (Vite, React 18, TypeScript strict, Tailwind CSS v4, `lucide-react`) using the Nordic Winter Editorial palette (`#FAF7F2`/`#143D2B`/`#9E1B32`/`#C89B3C`), `fragma-ui` spring motion tokens, and `prefers-reduced-motion`-safe snowfall toggle. Main platform (`/`) shows strictly **2 operational tabs** (`De-ID Workspace`, `Quarantine Desk`); `Pipeline & AI Models` and `System Verification` live exclusively behind the unlisted direct URL `/engineering` (`/engineering/models`, `/engineering/verification`). Served via `nginx:alpine` in Docker.
 - **Consequences:** Clear Data/AI product positioning, smaller Python `service` extra, and clean backend/frontend separation. Requires Node 22+ for local dev builds.
 
 ### ADR-008: Optional Kaggle GPU T4 Burn-In Detector (`ml/` + ONNX Stage 3 Adapter)

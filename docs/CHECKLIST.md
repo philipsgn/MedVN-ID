@@ -45,7 +45,7 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 - [x] `src/meddeid_vn/cli.py` — Batch CLI (`check-profile`, `run --ocr {rapidocr,noop}`)
 - [x] `listener/` — `pynetdicom` C-STORE receiver, fail-closed Stages 1–6 audit-before-emit, hashed filenames (`listener/cstore_server.py`)
 - [x] `api/` — FastAPI backend (CORS, in-memory 15-min TTL, PNG previews, `/demo/synthetic`, quarantine review, benchmark + risk JSON)
-- [x] `web/` — Nordic Winter Editorial SPA (`Vite + React + TS + Tailwind v4`, `fragma-ui` motion, snowfall toggle; 4 product-first views per `ADR-007`)
+- [x] `web/` — Nordic Winter Editorial SPA (`Vite + React + TS + Tailwind v4`, `fragma-ui` motion, snowfall toggle; 2 main tabs on `/`, hidden `/engineering` console per `ADR-007`)
 - [x] `ml/` — Optional Kaggle GPU T4 YOLOv8n burn-in detector trainer + `OnnxBurnInDetector` / `HybridBurnInOcrEngine` (`ADR-008`; Kaggle run pending)
 - [x] `worker/` — Celery + Redis async queue tasks (`worker/tasks.py`, JSON-only, fail-closed)
 - [x] `benchmarks/` — Clopper-Pearson 95% CI metrics, disjoint Vietnamese synthetic burn-in (non-overlapping slots), real `dicom-anonymizer`/`deid` runners, IDC ultrasound fetcher, full 200-DICOM + 1,000-span runner (`docs/BENCHMARK_RESULTS.md`)

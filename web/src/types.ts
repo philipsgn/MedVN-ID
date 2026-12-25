@@ -1,4 +1,6 @@
-export type NavTab = "studio" | "quarantine" | "pipeline" | "verification";
+export type NavTab = "studio" | "quarantine";
+
+export type EngineeringTab = "pipeline" | "verification";
 
 export type OcrMode = "rapidocr" | "noop";
 

@@ -1,6 +1,5 @@
 import { type ChangeEvent, type DragEvent, useState } from "react";
 import {
-  ArrowUpRight,
   Download,
   FileUp,
   Loader2,
@@ -13,10 +12,9 @@ import type { DeidentifyResponse, OcrMode } from "../types";
 
 interface StudioViewProps {
   onCaseProcessed: () => void;
-  onOpenPipeline: () => void;
 }
 
-export function StudioView({ onCaseProcessed, onOpenPipeline }: StudioViewProps) {
+export function StudioView({ onCaseProcessed }: StudioViewProps) {
   const [ocrMode, setOcrMode] = useState<OcrMode>("rapidocr");
   const [strictFullImage, setStrictFullImage] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -101,14 +99,6 @@ export function StudioView({ onCaseProcessed, onOpenPipeline }: StudioViewProps)
           >
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4 text-[#E5C170]" />}
             Run Synthetic VN Demo
-          </button>
-          <button
-            type="button"
-            onClick={onOpenPipeline}
-            className="cursor-pointer fg-press min-h-[48px] inline-flex items-center gap-1.5 rounded-xl border border-[#143D2B]/25 bg-white hover:bg-[#F2ECE1] px-4 text-sm font-bold text-[#143D2B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#143D2B] focus-visible:ring-offset-2"
-          >
-            Pipeline &amp; AI Models
-            <ArrowUpRight className="h-4 w-4" />
           </button>
         </div>
       </header>
