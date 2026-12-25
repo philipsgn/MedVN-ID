@@ -123,9 +123,9 @@ export default function App() {
       >
         <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#E5C170]" strokeWidth={1.6} />
         <p className="text-center">
-          Research tooling only · Not a diagnostic device · Legal review under{" "}
-          <span className="text-[#F3DC9E]">Nghị định 13/2023/NĐ-CP</span> required · Synthetic 2D
-          data only
+          Research tooling only · Not a diagnostic device · Not a legal compliance solution · Legal
+          review under <span className="text-[#F3DC9E]">Nghị định 13/2023/NĐ-CP</span> required ·
+          Synthetic 2D data only
         </p>
       </div>
 

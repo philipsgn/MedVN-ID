@@ -19,7 +19,7 @@ Never emit an uncertain or corrupted DICOM file. Route the case to the Quarantin
 
 - **Never** commit, log, paste into PRs/docs, or store real patient PHI in git, unit tests, PostgreSQL audit logs, screenshots, or public demos.
 - Audit logs record only: action, tag class/category, hashed case ID, result status, quarantine reason code, and profile version.
-- Public demos (FastAPI + Streamlit) run in-memory with 15-min auto-delete TTL and accept/display **synthetic or redistributable data only**.
+- Public demos (FastAPI + Web SPA) run in-memory with 15-min auto-delete TTL and accept/display **synthetic or redistributable data only**.
 
 ## 3. Anti-Hype Vocabulary
 

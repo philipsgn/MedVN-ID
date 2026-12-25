@@ -21,7 +21,7 @@ Run this workflow before tagging a milestone, publishing a demo, or sharing port
    - Search docs and README for banned phrases: "guaranteed", "0% leak", "100% safe", "HIPAA compliant", "complies with Decree 13".
    - Confirm disclaimer banner text matches `docs/DATA_AND_COMPLIANCE.md`.
 4. **Reproducibility Gate:**
-   - Test single-command Docker Compose startup (CLI/API/Streamlit/PostgreSQL/MinIO/Redis) on synthetic demo data.
+   - Test single-command Docker Compose startup (CLI/API/Web/PostgreSQL/MinIO/Redis) on synthetic demo data.
    - Confirm public demo accepts only synthetic/redistributable data and enforces the 15-min in-memory auto-delete TTL.
 5. **Codex Architecture & Release Audit:**
    - Run a read-only audit with `.agents/skills/codex-verify/SKILL.md` (`codex exec -s read-only --ephemeral -C .`) against `.agents/skills/meddeid-architecture-review/SKILL.md` checklists (pipeline boundaries, audit-log hygiene, demo TTL, 95% CI reporting, anti-hype wording).

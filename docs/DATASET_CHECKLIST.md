@@ -10,7 +10,7 @@ data/
   raw/cxr/         # NIH ChestX-ray14 subset & NLM lung mask sets
   tuning/          # OCR/regex & profile rule-tuning ONLY (disjoint from eval)
   eval/            # Strictly held-out evaluation sets + human ground truth
-  synthetic_demo/  # Synthetic / CC0 assets safe for public Streamlit demo
+  synthetic_demo/  # Synthetic / CC0 assets safe for public web demo
 ```
 
 ---

@@ -55,22 +55,22 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 
 ## D. Portfolio Quality & Release Gates
 
-- [ ] One central claim and one primary benchmark results table
-- [ ] Evaluation set independent from rule-tuning set, with human-labeled ground truth
-- [ ] Real baselines (`dicom-anonymizer`, `deid`, PS3.15 self-impl) and ablations executed
-- [ ] Every metric reports Clopper-Pearson 95% CI, sample size, and unit of analysis; no absolute claims
-- [ ] Fail-closed quarantine behavior verified by automated tests
-- [ ] Limitations & Threats to Validity section published with failure-case images
-- [ ] Green `pytest`, green CI, single-command Docker, fixed seeds
-- [ ] Data statement, source attribution, and licensing documented
-- [ ] Visible banner stating "not a diagnostic device" and "not a legal compliance solution"
-- [ ] 60-second demo video telling a clear story on synthetic data
+- [x] One central claim and one primary benchmark results table (`README.md`, `docs/BENCHMARK_RESULTS.md`)
+- [ ] Evaluation set independent from rule-tuning set, with human-labeled ground truth (disjoint synthetic eval + `[:13]` tuning cap verified; external real VN hospital human-labeled set pending)
+- [x] Real baselines (`dicom-anonymizer`, `deid`, PS3.15 self-impl) and ablations executed
+- [x] Every metric reports Clopper-Pearson 95% CI, sample size, and unit of analysis; no absolute claims (`cluster_bootstrap_ci` also wired)
+- [x] Fail-closed quarantine behavior verified by automated tests (`59/59` `pytest` passing)
+- [x] Limitations & Threats to Validity section published with failure-case images (`docs/DATA_AND_COMPLIANCE.md`; gallery in gitignored `data/output/benchmarks/failure_gallery/`, cataloged in `docs/BENCHMARK_RESULTS.md`)
+- [ ] Green `pytest`, green CI, single-command Docker, fixed seeds (`pytest`/`ruff`/`mypy`/`web` build/`docker compose config --quiet` verified; live `docker compose up` deferred until release)
+- [x] Data statement, source attribution, and licensing documented (`docs/DATA_AND_COMPLIANCE.md`, `docs/DATASET_CHECKLIST.md`)
+- [x] Visible banner stating "not a diagnostic device" and "not a legal compliance solution" (`README.md`, `web/src/App.tsx`, `api/app.py`)
+- [ ] 60-second demo video telling a clear story on synthetic data (manual recording pending)
 
 ## E. Scope Cut Priority (If Behind Schedule)
 
 Cut in this order only — **never** cut non-negotiables:
 
 1. DICOM SR deep cleaning (keep strict whitelist dropping free text)
-2. Advanced PACS viewer integrations (keep Streamlit)
+2. Advanced PACS viewer integrations (keep web/ SPA)
 
 **Non-negotiable (never cut):** results table with 95% CI, fail-closed quarantine, data leakage / tuning-vs-test separation checks, Limitations section, single-command reproducibility.

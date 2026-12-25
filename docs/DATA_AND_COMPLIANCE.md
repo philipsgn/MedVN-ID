@@ -11,7 +11,7 @@ Display the following notice prominently in `README.md`, documentation exports, 
 ## 2. Data Statement & Licensing Hard Constraints
 
 - **Public Demo Data:** Strictly synthetic or explicitly redistributable data only. No restricted-license datasets or real hospital images may be uploaded, cached, or displayed in public demos.
-- **Web Demo Retention:** FastAPI + Streamlit demo processes files **in-memory** with **15-minute auto-delete TTL**.
+- **Web Demo Retention:** FastAPI + Web SPA demo processes files **in-memory** with **15-minute auto-delete TTL**.
 - **Repository Hygiene:** `.gitignore` blocks raw/output imaging directories, `.dcm`, `.dicom`, `.parquet`, `.env`, keys, and logs. Never commit patient images or identifying headers.
 - **Source Attribution:** Document exact source, version, and license for every public DICOM sample (`pydicom` test data, TCIA collections) and synthetic generator seed.
 - **Standalone Scope:** MedDeID-VN operates on DICOM files independently. Do **not** represent it as an end-to-end pipeline connected to external PNG/JPG chest X-ray datasets whose DICOM headers are already stripped.

@@ -63,7 +63,7 @@ Detailed stage contracts, UI screens, and AI engineering workflows live in [docs
 | [CLAUDE.md](CLAUDE.md) | Pointer redirecting Claude Code to `AGENTS.md` |
 | [CHANGELOG.md](CHANGELOG.md) | Keep-a-Changelog history of releases, features, and fixes |
 | [docs/CHECKLIST.md](docs/CHECKLIST.md) | Master checklist of governance, docs, code, release gates, and cut order |
-| [docs/ARCHITECTURE_AND_PIPELINE.md](docs/ARCHITECTURE_AND_PIPELINE.md) | 6-stage DICOM pipeline, infra, Streamlit views, and AI workflow pipeline |
+| [docs/ARCHITECTURE_AND_PIPELINE.md](docs/ARCHITECTURE_AND_PIPELINE.md) | 6-stage DICOM pipeline, infra, web platform views, and AI workflow pipeline |
 | [docs/DICOM_PROFILE_AND_CRYPTO.md](docs/DICOM_PROFILE_AND_CRYPTO.md) | Whitelist tags, element-class matrix, HMAC/date-shift/UID specs, key mgmt |
 | [docs/BENCHMARK_PROTOCOL.md](docs/BENCHMARK_PROTOCOL.md) | Datasets, baselines, ablations, metrics, 95% CI rules, failure gallery |
 | [docs/BENCHMARK_RESULTS.md](docs/BENCHMARK_RESULTS.md) | Observed v1 results (`Pseudo-PHI` `n=200` + Montgomery `1,000` VN spans, 95% CI) |
