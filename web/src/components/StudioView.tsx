@@ -1,13 +1,28 @@
 import { type ChangeEvent, type DragEvent, useState } from "react";
 import {
+  Binary,
+  CalendarClock,
   Download,
-  FileUp,
+  Eraser,
+  EyeOff,
+  FileKey2,
+  Filter,
+  Fingerprint,
+  FolderOpen,
+  Hash,
+  Layers,
   Loader2,
+  Lock,
+  Scan,
+  ScanEye,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Tags,
+  UploadCloud,
 } from "lucide-react";
 import { getDownloadUrl, getPreviewUrl, runSyntheticDemo, uploadDicom } from "../api";
+import { HeroGlassPlate } from "./HeroGlassPlate";
 import type { DeidentifyResponse, OcrMode } from "../types";
 
 interface StudioViewProps {
@@ -73,38 +88,45 @@ export function StudioView({ onCaseProcessed }: StudioViewProps) {
   const diff = result?.diff_summary;
 
   return (
-    <div className="space-y-8">
-      {/* Editorial Product Hero */}
-      <header className="fg-enter flex flex-col lg:flex-row lg:items-end justify-between gap-6 border-b border-[#E2DACB] pb-7">
-        <div className="space-y-2 max-w-2xl">
-          <div className="inline-flex items-center gap-2 rounded-full border border-[#C89B3C]/45 bg-[#C89B3C]/12 px-3 py-1 text-[11px] font-bold tracking-wide uppercase text-[#7C5A14]">
-            Healthcare Data Engineering · Privacy Pipeline
-          </div>
-          <h1 className="font-editorial text-4xl sm:text-5xl font-medium tracking-tight text-[#141C18] leading-[1.08]">
-            Sanitize 2D DICOMs without losing longitudinal linkage.
-          </h1>
-          <p className="text-base text-[#4A5D54] leading-relaxed">
-            Upload a synthetic X-ray or ultrasound file to strip vendor Private Tags, pseudonymize
-            identifiers via <code className="font-mono-tech text-[#143D2B]">HMAC-SHA256</code>, and
-            redact Vietnamese burned-in text — failing closed to Quarantine on uncertainty.
-          </p>
-        </div>
+    <div className="space-y-6">
+      {/* Translucent Editorial Glass Hero Banner */}
+      <section className="fg-enter nw-glass relative overflow-hidden rounded-3xl min-h-[210px] flex items-center">
+        <HeroGlassPlate />
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-r from-[#FAF7F2]/90 via-[#FAF7F2]/55 to-transparent pointer-events-none"
+        />
 
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
+        <div className="relative z-10 p-7 sm:p-10 space-y-5 max-w-xl">
+          <div className="space-y-2">
+            <h1 className="font-editorial text-4xl sm:text-[44px] font-medium tracking-tight text-[#141C18] leading-[1.06]">
+              2D DICOM Privacy
+            </h1>
+            <div className="flex flex-wrap items-center gap-2">
+              <FeaturePill icon={Filter} label="Whitelist" />
+              <FeaturePill icon={Lock} label="HMAC" />
+              <FeaturePill icon={ScanEye} label="2-Pass OCR" />
+            </div>
+          </div>
+
           <button
             type="button"
             disabled={busy}
             onClick={() => void handleSyntheticDemo()}
-            className="cursor-pointer fg-press min-h-[48px] inline-flex items-center gap-2 rounded-xl bg-[#9E1B32] hover:bg-[#7F1528] disabled:opacity-55 px-5 text-sm font-bold text-[#FAF7F2] shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9E1B32] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FAF7F2]"
+            className="cursor-pointer fg-press min-h-[44px] inline-flex items-center gap-2 rounded-full bg-[#9E1B32] hover:bg-[#7F1528] disabled:opacity-55 px-6 text-sm font-medium text-[#FAF7F2] shadow-[0_8px_22px_-8px_rgba(158,27,50,0.55)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9E1B32] focus-visible:ring-offset-2"
           >
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4 text-[#E5C170]" />}
-            Run Synthetic VN Demo
+            {busy ? (
+              <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.6} />
+            ) : (
+              <Sparkles className="h-4 w-4 text-[#F3DC9E]" strokeWidth={1.6} />
+            )}
+            Synthetic Demo
           </button>
         </div>
-      </header>
+      </section>
 
-      {/* Dropzone & Controls */}
-      <section className="fg-enter-d1 grid grid-cols-1 lg:grid-cols-3 gap-6">
+      {/* Airy Translucent Dropzone + Inline Icon Control Strip */}
+      <section className="fg-enter-d1 nw-glass rounded-3xl p-4 sm:p-5 space-y-4">
         <div
           onDragOver={(e) => {
             e.preventDefault();
@@ -112,105 +134,102 @@ export function StudioView({ onCaseProcessed }: StudioViewProps) {
           }}
           onDragLeave={() => setDragActive(false)}
           onDrop={onDrop}
-          className={`lg:col-span-2 rounded-2xl border-2 border-dashed p-8 sm:p-10 text-center transition-colors ${
+          className={`rounded-2xl border border-dashed px-6 py-10 flex flex-col sm:flex-row items-center justify-between gap-5 transition-colors ${
             dragActive
-              ? "border-[#143D2B] bg-[#143D2B]/6"
-              : "border-[#CFC4B0] bg-[#F2ECE1]/70 hover:border-[#143D2B]/50"
+              ? "border-[#143D2B] bg-[#143D2B]/[0.06]"
+              : "border-[#143D2B]/20 bg-white/45 hover:border-[#143D2B]/40"
           }`}
         >
-          <div className="mx-auto h-12 w-12 rounded-2xl bg-white border border-[#E2DACB] flex items-center justify-center shadow-xs mb-4">
-            <FileUp className="h-6 w-6 text-[#143D2B]" />
+          <div className="flex items-center gap-4">
+            <div className="h-12 w-12 rounded-2xl bg-white/85 border border-white flex items-center justify-center shadow-xs shrink-0">
+              <UploadCloud className="h-6 w-6 text-[#143D2B]" strokeWidth={1.5} />
+            </div>
+            <div>
+              <p className="font-editorial text-2xl font-medium text-[#141C18] leading-tight">
+                Drop .dcm file
+              </p>
+              <p className="text-xs text-[#52635B] font-mono-tech mt-0.5">
+                CR · DX · US · XA · RF · MG
+              </p>
+            </div>
           </div>
-          <h2 className="font-editorial text-2xl font-medium text-[#141C18]">
-            Drop a 2D DICOM (.dcm) file here
-          </h2>
-          <p className="text-sm text-[#4A5D54] mt-1.5 max-w-md mx-auto">
-            Accepts CR, DX, US, XA, RF, MG, SC, and OT. Files stay in memory for 15 minutes only —
-            never upload real patient PHI.
-          </p>
-          <label className="mt-5 cursor-pointer fg-press inline-flex items-center justify-center gap-2 rounded-xl bg-[#143D2B] hover:bg-[#1E563D] px-5 min-h-[44px] text-sm font-bold text-[#FAF7F2] focus-within:ring-2 focus-within:ring-[#143D2B] focus-within:ring-offset-2">
-            Browse Local DICOM
+
+          <label className="cursor-pointer fg-press min-h-[42px] inline-flex items-center gap-2 rounded-full bg-[#143D2B] hover:bg-[#1E563D] px-5 text-xs font-medium text-[#FAF7F2] shrink-0 focus-within:ring-2 focus-within:ring-[#143D2B] focus-within:ring-offset-2">
+            <FolderOpen className="h-4 w-4 text-[#E5C170]" strokeWidth={1.6} />
+            Browse
             <input type="file" accept=".dcm,.dicom" onChange={onFileInput} className="sr-only" />
           </label>
         </div>
 
-        <aside className="nw-card rounded-2xl p-6 flex flex-col justify-between gap-5">
-          <div className="space-y-4">
-            <h3 className="text-xs font-bold uppercase tracking-[0.14em] text-[#4A5D54]">
-              Stage 3 Execution Mode
-            </h3>
-            <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#F2ECE1] p-1 border border-[#E2DACB]">
-              {(["rapidocr", "noop"] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => setOcrMode(mode)}
-                  aria-pressed={ocrMode === mode}
-                  className={`cursor-pointer fg-press min-h-[44px] rounded-lg text-xs font-mono-tech font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#143D2B] ${
-                    ocrMode === mode
-                      ? "bg-[#143D2B] text-[#FAF7F2] shadow-xs"
-                      : "text-[#4A5D54] hover:text-[#141C18]"
-                  }`}
-                >
-                  {mode}
-                </button>
-              ))}
-            </div>
-            <p className="text-xs text-[#4A5D54] leading-relaxed">
-              <strong className="text-[#141C18]">rapidocr</strong> runs full border-canvas OCR plus
-              mandatory 2nd-pass check. <strong className="text-[#141C18]">noop</strong> verifies
-              metadata whitelisting and crypto linkage rapidly.
-            </p>
+        {/* Slender Icon Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-3 px-1">
+          <div className="inline-flex items-center gap-1 rounded-full bg-[#143D2B]/[0.05] p-1">
+            {(["rapidocr", "noop"] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setOcrMode(mode)}
+                aria-pressed={ocrMode === mode}
+                title={
+                  mode === "rapidocr"
+                    ? "Run border-canvas OCR + mandatory 2nd-pass check"
+                    : "Skip OCR for fast metadata/crypto checks"
+                }
+                className={`cursor-pointer fg-press min-h-[34px] inline-flex items-center gap-1.5 rounded-full px-3.5 text-xs font-mono-tech ${
+                  ocrMode === mode
+                    ? "bg-white text-[#143D2B] font-semibold shadow-xs"
+                    : "text-[#52635B] hover:text-[#141C18]"
+                }`}
+              >
+                <ScanEye className="h-3.5 w-3.5" strokeWidth={1.6} />
+                {mode === "rapidocr" ? "RapidOCR" : "No-Op"}
+              </button>
+            ))}
           </div>
 
-          <label className="flex items-start gap-3 rounded-xl border border-[#E2DACB] bg-[#FAF7F2] p-3.5 cursor-pointer min-h-[44px]">
-            <input
-              type="checkbox"
-              checked={strictFullImage}
-              onChange={(e) => setStrictFullImage(e.target.checked)}
-              className="mt-0.5 h-4 w-4 accent-[#143D2B] cursor-pointer"
-            />
-            <span className="text-xs">
-              <span className="font-bold text-[#141C18] block">Strict full-image OCR scan</span>
-              <span className="text-[#4A5D54]">
-                Scans interior pixels beyond 12% borders and US (0018,6011) regions.
-              </span>
-            </span>
-          </label>
-        </aside>
+          <button
+            type="button"
+            onClick={() => setStrictFullImage((v) => !v)}
+            aria-pressed={strictFullImage}
+            title="Expand OCR scan beyond 12% borders and US (0018,6011) regions"
+            className={`cursor-pointer fg-press min-h-[36px] inline-flex items-center gap-2 rounded-full border px-4 text-xs font-medium ${
+              strictFullImage
+                ? "border-[#143D2B]/35 bg-[#143D2B] text-[#FAF7F2]"
+                : "border-[#143D2B]/12 bg-white/60 text-[#52635B] hover:text-[#141C18]"
+            }`}
+          >
+            <Scan className="h-3.5 w-3.5" strokeWidth={1.6} />
+            Full Scan
+          </button>
+        </div>
       </section>
 
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-[#9E1B32]/35 bg-[#9E1B32]/8 px-4 py-3 text-sm text-[#7F1528]"
+          className="nw-glass-soft rounded-2xl border border-[#9E1B32]/30 px-4 py-3 text-xs text-[#7F1528] flex items-center gap-2"
         >
+          <ShieldAlert className="h-4 w-4 shrink-0 text-[#9E1B32]" strokeWidth={1.6} />
           {error}
         </div>
       )}
 
-      {/* Results Inspector: Obsidian Viewing Bay + Clinical Audit Receipt */}
+      {/* Results: Translucent Viewing Bay + Minimal Icon Receipt */}
       {result && (
-        <section className="fg-enter-d2 grid grid-cols-1 xl:grid-cols-5 gap-6">
-          {/* Dark Radiology Viewing Bay framed inside warm parchment */}
-          <div className="xl:col-span-3 rounded-2xl border border-[#143D2B]/20 bg-[#0B0F14] text-[#FAF7F2] p-5 sm:p-6 space-y-4 shadow-md">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="font-editorial text-xl font-medium text-[#FAF7F2]">
-                  Radiology Viewing Bay
-                </h3>
-                <p className="text-xs text-slate-400">
-                  Drag the champagne divider to compare raw input against zero-filled redactions.
-                </p>
-              </div>
+        <section className="fg-enter-d2 grid grid-cols-1 xl:grid-cols-5 gap-5">
+          <div className="xl:col-span-3 rounded-3xl bg-[#0B0F14] text-[#FAF7F2] p-5 space-y-3 shadow-[0_20px_50px_-24px_rgba(11,15,20,0.45)] border border-white/10">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-editorial text-lg font-medium text-[#FAF7F2]/95">
+                Pixel Compare
+              </span>
               {result.status === "CLEAN" ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3 py-1 text-xs font-mono-tech font-semibold text-emerald-200">
-                  <ShieldCheck className="h-3.5 w-3.5" />
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 px-3 py-1 text-[11px] font-mono-tech text-emerald-200">
+                  <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.6} />
                   CLEAN
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E5C170]/50 bg-[#9E1B32]/40 px-3 py-1 text-xs font-mono-tech font-semibold text-[#F8E7BF]">
-                  <ShieldAlert className="h-3.5 w-3.5" />
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#9E1B32]/40 border border-[#E5C170]/45 px-3 py-1 text-[11px] font-mono-tech text-[#F8E7BF]">
+                  <ShieldAlert className="h-3.5 w-3.5" strokeWidth={1.6} />
                   QUARANTINE
                 </span>
               )}
@@ -218,7 +237,7 @@ export function StudioView({ onCaseProcessed }: StudioViewProps) {
 
             {result.has_preview ? (
               <div className="space-y-3">
-                <div className="relative aspect-square max-h-[460px] w-full mx-auto overflow-hidden rounded-xl border border-white/10 bg-black select-none">
+                <div className="relative aspect-square max-h-[440px] w-full mx-auto overflow-hidden rounded-2xl border border-white/10 bg-black select-none">
                   <img
                     src={getPreviewUrl(result.hashed_case_id, "after")}
                     alt="After redaction preview"
@@ -235,14 +254,14 @@ export function StudioView({ onCaseProcessed }: StudioViewProps) {
                     />
                   </div>
                   <div
-                    className="absolute top-0 bottom-0 w-0.5 bg-[#E5C170] shadow-[0_0_10px_rgba(200,155,60,0.9)] pointer-events-none"
+                    className="absolute top-0 bottom-0 w-px bg-[#E5C170] shadow-[0_0_8px_rgba(229,193,112,0.85)] pointer-events-none"
                     style={{ left: `${splitPct}%` }}
                   />
-                  <span className="absolute top-3 left-3 rounded-md bg-black/75 border border-white/20 px-2.5 py-0.5 text-[10px] font-mono-tech text-slate-200">
-                    BEFORE
+                  <span className="absolute top-3 left-3 rounded-full bg-black/65 backdrop-blur-sm border border-white/15 px-2.5 py-0.5 text-[10px] font-mono-tech text-slate-200">
+                    Before
                   </span>
-                  <span className="absolute top-3 right-3 rounded-md bg-[#143D2B]/90 border border-[#C89B3C]/60 px-2.5 py-0.5 text-[10px] font-mono-tech text-[#FAF7F2]">
-                    AFTER
+                  <span className="absolute top-3 right-3 rounded-full bg-[#143D2B]/85 backdrop-blur-sm border border-[#E5C170]/45 px-2.5 py-0.5 text-[10px] font-mono-tech text-[#FAF7F2]">
+                    After
                   </span>
                 </div>
                 <input
@@ -251,111 +270,90 @@ export function StudioView({ onCaseProcessed }: StudioViewProps) {
                   max={100}
                   value={splitPct}
                   onChange={(e) => setSplitPct(Number(e.target.value))}
-                  className="w-full accent-[#C89B3C] cursor-pointer"
-                  aria-label="Before and after pixel comparison slider"
+                  className="w-full accent-[#E5C170] cursor-pointer"
+                  aria-label="Before and after comparison slider"
                 />
               </div>
             ) : (
-              <div className="rounded-xl border border-[#C89B3C]/35 bg-[#9E1B32]/15 p-10 text-center space-y-2">
-                <ShieldAlert className="h-9 w-9 mx-auto text-[#E5C170]" />
-                <p className="font-editorial text-xl text-[#FAF7F2]">
-                  Preview &amp; Export Blocked (Fail-Closed)
-                </p>
-                <p className="text-xs text-slate-300 max-w-sm mx-auto">
-                  This case was routed to Quarantine Desk for manual review. No clean DICOM file was
-                  emitted.
-                </p>
+              <div className="rounded-2xl border border-[#C89B3C]/25 bg-[#9E1B32]/15 py-16 text-center space-y-2">
+                <ShieldAlert className="h-8 w-8 mx-auto text-[#E5C170]" strokeWidth={1.5} />
+                <p className="font-editorial text-lg text-[#FAF7F2]">Held in Quarantine</p>
               </div>
             )}
           </div>
 
-          {/* Crisp Cream Clinical Audit Receipt */}
-          <aside className="xl:col-span-2 nw-card rounded-2xl p-6 flex flex-col gap-5">
-            <div className="border-b border-[#E2DACB] pb-3 flex items-center justify-between">
-              <h3 className="font-editorial text-xl font-medium text-[#141C18]">
-                PHI-Free Audit Receipt
-              </h3>
-              <span className="text-[10px] font-mono-tech uppercase tracking-wider text-[#7C5A14] bg-[#C89B3C]/12 border border-[#C89B3C]/35 px-2 py-0.5 rounded-full">
-                Stage 5 Gate
-              </span>
+          <aside className="xl:col-span-2 nw-glass rounded-3xl p-5 flex flex-col gap-4">
+            <div className="flex items-center justify-between border-b border-[#143D2B]/10 pb-3">
+              <span className="font-editorial text-lg font-medium text-[#141C18]">Receipt</span>
+              <span className="text-[10px] font-mono-tech text-[#52635B]">PHI-free</span>
             </div>
 
             <dl className="space-y-2.5 text-xs flex-1">
-              <ReceiptRow label="Hashed Case ID" value={result.hashed_case_id} mono />
-              <ReceiptRow label="Profile Version" value={result.profile_version} mono />
+              <ReceiptRow icon={Hash} label="Case" value={result.hashed_case_id} />
               {diff && (
                 <>
                   <ReceiptRow
-                    label="Modality / Shape"
+                    icon={Layers}
+                    label="Format"
                     value={`${diff.modality} · ${diff.columns}×${diff.rows} (${diff.frames_processed}f)`}
-                    mono
                   />
                   <ReceiptRow
-                    label="Private Tags Stripped"
+                    icon={EyeOff}
+                    label="Private"
                     value={`${diff.private_tags_dropped}/${diff.private_tags_before}`}
-                    mono
                   />
                   <ReceiptRow
-                    label="Tags Dropped / Retained"
-                    value={`${diff.total_tags_dropped} / ${diff.retained_tags}`}
-                    mono
+                    icon={Tags}
+                    label="Tags"
+                    value={`-${diff.total_tags_dropped} / ${diff.retained_tags}`}
                   />
                   <ReceiptRow
-                    label="Date Shift (k days)"
-                    value={diff.date_shift_days !== null ? `${diff.date_shift_days} d` : "—"}
-                    mono
+                    icon={CalendarClock}
+                    label="Shift"
+                    value={diff.date_shift_days !== null ? `${diff.date_shift_days}d` : "—"}
                   />
                   <ReceiptRow
-                    label="Pseudonymized PatientID"
-                    value={diff.pseudonymized_patient_id ?? "Blocked"}
-                    mono
+                    icon={Fingerprint}
+                    label="PatientID"
+                    value={diff.pseudonymized_patient_id ?? "—"}
                   />
                   <ReceiptRow
-                    label="Pseudonymized Accession"
-                    value={diff.pseudonymized_accession ?? "Blocked"}
-                    mono
+                    icon={FileKey2}
+                    label="Accession"
+                    value={diff.pseudonymized_accession ?? "—"}
                   />
                   <ReceiptRow
-                    label="Pixels Zeroed"
+                    icon={Eraser}
+                    label="Zeroed"
                     value={
-                      diff.pixels_zeroed !== undefined ? diff.pixels_zeroed.toLocaleString() : "—"
+                      diff.pixels_zeroed !== undefined ? `${diff.pixels_zeroed.toLocaleString()} px` : "—"
                     }
-                    mono
                   />
-                  <ReceiptRow
-                    label="BurnedInAnnotation (0028,0301)"
-                    value={diff.burned_in_annotation}
-                    mono
-                  />
+                  <ReceiptRow icon={Binary} label="0028,0301" value={diff.burned_in_annotation} />
                 </>
               )}
             </dl>
 
             {result.reasons.length > 0 && (
-              <div className="space-y-2">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[#9E1B32]">
-                  Quarantine Triggers
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {result.reasons.map((reason) => (
-                    <span
-                      key={reason}
-                      className="rounded-md border border-[#9E1B32]/30 bg-[#9E1B32]/10 px-2.5 py-1 text-[10px] font-mono-tech font-semibold text-[#7F1528]"
-                    >
-                      {reason}
-                    </span>
-                  ))}
-                </div>
+              <div className="flex flex-wrap gap-1.5">
+                {result.reasons.map((reason) => (
+                  <span
+                    key={reason}
+                    className="rounded-full border border-[#9E1B32]/25 bg-[#9E1B32]/10 px-2.5 py-0.5 text-[10px] font-mono-tech text-[#7F1528]"
+                  >
+                    {reason}
+                  </span>
+                ))}
               </div>
             )}
 
             {result.status === "CLEAN" && (
               <a
                 href={getDownloadUrl(result.hashed_case_id)}
-                className="cursor-pointer fg-press min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#143D2B] hover:bg-[#1E563D] px-4 text-xs font-bold text-[#FAF7F2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#143D2B] focus-visible:ring-offset-2"
+                className="cursor-pointer fg-press min-h-[44px] inline-flex items-center justify-center gap-2 rounded-full bg-[#143D2B] hover:bg-[#1E563D] px-5 text-xs font-medium text-[#FAF7F2]"
               >
-                <Download className="h-4 w-4 text-[#E5C170]" />
-                Download Clean DICOM ({result.hashed_case_id}.dcm)
+                <Download className="h-4 w-4 text-[#E5C170]" strokeWidth={1.6} />
+                Download .dcm
               </a>
             )}
           </aside>
@@ -365,17 +363,31 @@ export function StudioView({ onCaseProcessed }: StudioViewProps) {
   );
 }
 
-function ReceiptRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+function FeaturePill({ icon: Icon, label }: { icon: typeof Filter; label: string }) {
   return (
-    <div className="flex items-center justify-between gap-3 border-b border-[#E2DACB]/80 pb-2">
-      <dt className="text-[#4A5D54] shrink-0">{label}</dt>
-      <dd
-        className={`text-[#141C18] font-medium text-right truncate ${
-          mono ? "font-mono-tech text-[11px]" : ""
-        }`}
-      >
-        {value}
-      </dd>
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-white/75 backdrop-blur-sm border border-white/90 px-3 py-1 text-[11px] font-medium text-[#143D2B] shadow-xs">
+      <Icon className="h-3.5 w-3.5 text-[#7C5A14]" strokeWidth={1.6} />
+      {label}
+    </span>
+  );
+}
+
+function ReceiptRow({
+  icon: Icon,
+  label,
+  value,
+}: {
+  icon: typeof Hash;
+  label: string;
+  value: string;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3 border-b border-[#143D2B]/[0.07] pb-2">
+      <dt className="inline-flex items-center gap-2 text-[#52635B] shrink-0">
+        <Icon className="h-3.5 w-3.5 text-[#143D2B]/70" strokeWidth={1.6} />
+        {label}
+      </dt>
+      <dd className="text-[#141C18] font-mono-tech text-[11px] text-right truncate">{value}</dd>
     </div>
   );
 }
