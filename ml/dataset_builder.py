@@ -14,7 +14,7 @@ import numpy as np
 import yaml
 from PIL import Image, ImageDraw, ImageFont
 
-from benchmarks.synthetic_burnin import EVAL_PHI_VALUES, TUNING_PHI_VALUES
+from benchmarks.synthetic_burnin import TUNING_PHI_VALUES
 
 _MARKERS: tuple[str, ...] = ("PA", "ERECT", "AP", "PORTABLE", "(L)", "R")
 _WINDOWS_FONTS = Path("C:/Windows/Fonts")
@@ -61,7 +61,7 @@ def _draw_augmented_sample(
     h, w = int(base_u8.shape[0]), int(base_u8.shape[1])
     img = Image.fromarray(base_u8.copy(), mode="L")
     draw = ImageDraw.Draw(img)
-    pool = TUNING_PHI_VALUES + EVAL_PHI_VALUES
+    pool = TUNING_PHI_VALUES
     labels: list[tuple[float, float, float, float]] = []
 
     band_h = max(36, int(h * 0.13))

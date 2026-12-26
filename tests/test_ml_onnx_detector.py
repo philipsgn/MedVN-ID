@@ -99,6 +99,10 @@ def test_build_yolo_burnin_dataset_creates_valid_splits_and_labels(tmp_path: Pat
         vals = [float(v) for v in parts[1:]]
         assert all(0.0 <= v <= 1.0 for v in vals)
 
+    # Strict leakage guard: training dataset builder must never reference eval PHI pool.
+    builder_src = Path("ml/dataset_builder.py").read_text(encoding="utf-8")
+    assert "EVAL_PHI_VALUES" not in builder_src
+
 
 def test_onnx_burnin_detector_letterbox_unscale_and_nms() -> None:
     # Frame 100x200 -> input 200x200 => scale=1.0, pad_x=0, pad_y=50.
