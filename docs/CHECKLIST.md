@@ -49,7 +49,7 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 - [x] `ml/` — Optional Kaggle GPU T4 YOLOv8n burn-in detector trainer + `OnnxBurnInDetector` / `HybridBurnInOcrEngine` (`ADR-008`; Kaggle run pending)
 - [x] `worker/` — Celery + Redis async queue tasks (`worker/tasks.py`, JSON-only, fail-closed)
 - [x] `benchmarks/` — Clopper-Pearson 95% CI metrics, disjoint Vietnamese synthetic burn-in (non-overlapping slots), real `dicom-anonymizer`/`deid` runners, IDC ultrasound fetcher, full 200-DICOM + 1,000-span runner (`docs/BENCHMARK_RESULTS.md`)
-- [x] `tests/` — Core unit & integration tests (68 synthetic + public DICOM tests: foundation, HMAC/UID/date-shift, whitelist, pixel ROI/border-canvas/ONNX-hybrid/multi-frame, real `RapidOCR`, validation, fail-closed quarantine, baselines, FastAPI TTL/CORS/previews/demo, C-STORE, Celery worker, `PostgresAuditSink`, YOLO dataset builder, Docker E2E smoke verifier)
+- [x] `tests/` — Core unit & integration tests (69 synthetic + public DICOM tests: foundation, HMAC/UID/date-shift, whitelist, pixel ROI/border-canvas/ONNX-hybrid/multi-frame, real `RapidOCR`, validation, fail-closed quarantine, baselines, FastAPI TTL/CORS/previews/demo, C-STORE, Celery worker, `PostgresAuditSink`, YOLO dataset builder, Docker E2E smoke verifier, TCIA 2D E2E evaluator)
 - [x] `Dockerfile`, `web/Dockerfile`, `docker-compose.yml` (one-command stack: API, web Nginx SPA, worker, Redis, MinIO, PostgreSQL; `docker compose config --quiet` passed; live `docker compose up` deferred until release)
 - [x] `.github/workflows/ci.yml` — Automated pytest, ruff, mypy, and `< 8 KB` doc checks
 
@@ -59,7 +59,7 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 - [ ] Evaluation set independent from rule-tuning set, with human-labeled ground truth (disjoint synthetic eval + `[:13]` tuning cap verified; external real VN hospital human-labeled set pending)
 - [x] Real baselines (`dicom-anonymizer`, `deid`, PS3.15 self-impl) and ablations executed
 - [x] Every metric reports Clopper-Pearson 95% CI, sample size, and unit of analysis; no absolute claims (`cluster_bootstrap_ci` also wired)
-- [x] Fail-closed quarantine behavior verified by automated tests (`68/68` `pytest` passing)
+- [x] Fail-closed quarantine behavior verified by automated tests (`69/69` `pytest` passing)
 - [x] Limitations & Threats to Validity section published with failure-case images (`docs/DATA_AND_COMPLIANCE.md`; gallery in gitignored `data/output/benchmarks/failure_gallery/`, cataloged in `docs/BENCHMARK_RESULTS.md`)
 - [ ] Green `pytest`, green CI, single-command Docker, fixed seeds (`pytest`/`ruff`/`mypy`/`web` build/`docker compose config --quiet` verified; live `docker compose up` deferred until release)
 - [x] Data statement, source attribution, and licensing documented (`docs/DATA_AND_COMPLIANCE.md`, `docs/DATASET_CHECKLIST.md`)

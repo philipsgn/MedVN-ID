@@ -63,6 +63,12 @@ Full Stages 1–5 executed with v3 `RapidOcrAdapter` (`run_dciodvfy=False`, synt
 | `d4a758c7-...dcm` | `35` | `76.0 MB` | `5/5` removed (`0` left) | `2/2` preserved | Preserved | `CLEAN` | `CLEAN` | `143.8s` |
 | `f3d01719-...dcm` | `41` | `89.1 MB` | `5/5` removed (`0` left) | `2/2` preserved | Preserved | `CLEAN` | `CLEAN` | `200.9s` |
 
+### Real Multi-Vendor 2D `CR`/`DX`/`MG` E2E (`Pseudo-PHI-DICOM-Data`, `n=72`, separate from synthetic)
+
+Executed `benchmarks.eval_tcia_2d_e2e` (`RapidOcrAdapter`, `601.41s`, `7.18` cases/min CPU):
+- **Outcome (`n=72`):** `CLEAN` **`66/72`** (`91.7%`, `[82.74%, 96.88%]`; `CR 1/4`, `DX 7/10`, `MG 58/58`); `QUARANTINE` **`6/72`** (`8.3%`, `[3.12%, 17.26%]`; `LOW_OCR_CONFIDENCE=3`, `RESIDUAL_TEXT_SECOND_PASS=3`).
+- **Privacy & integrity (`CLEAN`):** `239/239` private tags stripped (`[98.47%, 100.00%]`), `66/66` TS/Photometric/`PatientIdentityRemoved=YES` intact (`[94.56%, 100.00%]`), `2/2` multi-image HMAC linkage consistent.
+
 ---
 
 ## 4. Risk & Gate Verification Matrix
@@ -76,4 +82,4 @@ Full Stages 1–5 executed with v3 `RapidOcrAdapter` (`run_dciodvfy=False`, synt
 | Pixel PHI leak 95% upper bound | **PASS** (system) | Pooled `3/2,000` (`0.15%`, **`[0.03%, 0.44%]` ≤ `0.50%`**); conditional emitted-only `3/1,040` (`[0.06%, 0.84%]`); per-cohort `n=1,000` upper bounds remain `0.56%`/`0.72%` |
 | Manual quarantine workload | **MODERATE** | `36.0%` on NIH, `60.0%` on Montgomery; CPU rate `15.5–17.9` cases/min (`2.1×` trade-off vs v2) |
 | Dataset sufficiency | **SUFFICIENT** | **No extra downloads required** |
-| Deferred / unrun infra | **OPEN** | Live `docker compose up` (daemon deferred by user), `dciodvfy` binary, `codex-verify` (out of credits) |
+| Deferred / unrun infra | **OPEN** | Live `docker compose up` (daemon offline), `dciodvfy` binary, Kaggle T4 `YOLOv8n` (`QUEUED`); `codex-verify` active (`BUG-001`–`003` logged) |
