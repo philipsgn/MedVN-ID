@@ -288,6 +288,27 @@ def _run_liver_us_check(profile: ProfileConfig, engine: OcrEngine) -> list[dict[
     return rows
 
 
+def _validate_cluster_pairs(raw: Any) -> list[tuple[int, int]] | None:
+    if not isinstance(raw, list):
+        return None
+    pairs: list[tuple[int, int]] = []
+    for item in raw:
+        if not isinstance(item, (list, tuple)) or len(item) != 2:
+            return None
+        leaked, total = item[0], item[1]
+        if (
+            isinstance(leaked, bool)
+            or isinstance(total, bool)
+            or not isinstance(leaked, int)
+            or not isinstance(total, int)
+        ):
+            return None
+        if not (0 <= leaked <= total):
+            return None
+        pairs.append((leaked, total))
+    return pairs
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Verify NIH 1,000-span & LiverUS-107 E2E.")
     parser.add_argument(
@@ -319,26 +340,20 @@ def main() -> int:
         latest = json.loads(latest_path.read_text(encoding="utf-8"))
         latest_mode = latest.get("ocr_engine_mode")
         mont = latest.get("pixel_1000_span", {})
-        mont_sys = mont.get("sys_clusters")
-        nih_sys = nih_res.get("sys_clusters")
-        mont_em = mont.get("emitted_clusters")
-        nih_em = nih_res.get("emitted_clusters")
-        clusters_ok = (
-            isinstance(mont_sys, list)
-            and isinstance(nih_sys, list)
-            and isinstance(mont_em, list)
-            and isinstance(nih_em, list)
-        )
+        mont_sys = _validate_cluster_pairs(mont.get("sys_clusters"))
+        nih_sys = _validate_cluster_pairs(nih_res.get("sys_clusters"))
+        mont_em = _validate_cluster_pairs(mont.get("emitted_clusters"))
+        nih_em = _validate_cluster_pairs(nih_res.get("emitted_clusters"))
         if latest_mode != ocr_mode:
             print(
                 f"[WARN] Skipping pooled 2,000-span summary: {latest_path.name} uses "
                 f"ocr_engine_mode={latest_mode!r}, expected {ocr_mode!r}",
                 flush=True,
             )
-        elif not clusters_ok:
+        elif mont_sys is None or nih_sys is None or mont_em is None or nih_em is None:
             print(
                 f"[WARN] Skipping pooled 2,000-span summary: {latest_path.name} lacks "
-                "per-image cluster arrays required for bootstrap 95% CI",
+                "valid per-image cluster arrays required for bootstrap 95% CI",
                 flush=True,
             )
         else:
@@ -350,39 +365,56 @@ def main() -> int:
             tot_quar = int(mont["full_quarantined_images"]) + int(
                 nih_res["full_quarantined_images"]
             )
-            pooled_sys = [(int(a), int(b)) for a, b in [*mont_sys, *nih_sys]]
-            pooled_em = [(int(a), int(b)) for a, b in [*mont_em, *nih_em]]
-            combined = {
-                "ocr_engine_mode": ocr_mode,
-                "images_evaluated": tot_passed + tot_quar,
-                "total_synthetic_spans": tot_spans,
-                "full_passed_images": tot_passed,
-                "full_quarantined_images": tot_quar,
-                "quarantine_rate_ci_95": list(
-                    clopper_pearson_ci(tot_quar, tot_passed + tot_quar)
-                ),
-                "emitted_spans": tot_emitted_spans,
-                "emitted_redacted": tot_emitted_redacted,
-                "emitted_leaked": tot_leaked,
-                "emitted_leak_rate_ci_95": list(
-                    clopper_pearson_ci(tot_leaked, tot_emitted_spans)
-                    if tot_emitted_spans > 0
-                    else (0.0, 1.0)
-                ),
-                "system_emitted_leak_vs_all_spans_ci_95": list(
-                    clopper_pearson_ci(tot_leaked, tot_spans)
-                ),
-                "system_emitted_leak_cluster_ci_95": list(
-                    cluster_bootstrap_ci(pooled_sys, seed=NIH_SEED)
-                    if pooled_sys
-                    else (0.0, 0.0)
-                ),
-                "emitted_leak_rate_cluster_ci_95": list(
-                    cluster_bootstrap_ci(pooled_em, seed=NIH_SEED)
-                    if pooled_em
-                    else (0.0, 1.0)
-                ),
-            }
+            pooled_sys = [*mont_sys, *nih_sys]
+            pooled_em = [*mont_em, *nih_em]
+            invariants_ok = (
+                len(mont_sys) == int(mont["images_evaluated"])
+                and len(nih_sys) == int(nih_res["images_evaluated"])
+                and len(mont_em) == int(mont["full_passed_images"])
+                and len(nih_em) == int(nih_res["full_passed_images"])
+                and sum(b for _, b in pooled_sys) == tot_spans
+                and sum(a for a, _ in pooled_sys) == tot_leaked
+                and sum(b for _, b in pooled_em) == tot_emitted_spans
+                and sum(a for a, _ in pooled_em) == tot_leaked
+            )
+            if not invariants_ok:
+                print(
+                    f"[WARN] Skipping pooled 2,000-span summary: {latest_path.name} cluster "
+                    "arrays do not match image counts or span totals",
+                    flush=True,
+                )
+            else:
+                combined = {
+                    "ocr_engine_mode": ocr_mode,
+                    "images_evaluated": tot_passed + tot_quar,
+                    "total_synthetic_spans": tot_spans,
+                    "full_passed_images": tot_passed,
+                    "full_quarantined_images": tot_quar,
+                    "quarantine_rate_ci_95": list(
+                        clopper_pearson_ci(tot_quar, tot_passed + tot_quar)
+                    ),
+                    "emitted_spans": tot_emitted_spans,
+                    "emitted_redacted": tot_emitted_redacted,
+                    "emitted_leaked": tot_leaked,
+                    "emitted_leak_rate_ci_95": list(
+                        clopper_pearson_ci(tot_leaked, tot_emitted_spans)
+                        if tot_emitted_spans > 0
+                        else (0.0, 1.0)
+                    ),
+                    "system_emitted_leak_vs_all_spans_ci_95": list(
+                        clopper_pearson_ci(tot_leaked, tot_spans)
+                    ),
+                    "system_emitted_leak_cluster_ci_95": list(
+                        cluster_bootstrap_ci(pooled_sys, seed=NIH_SEED)
+                        if pooled_sys
+                        else (0.0, 0.0)
+                    ),
+                    "emitted_leak_rate_cluster_ci_95": list(
+                        cluster_bootstrap_ci(pooled_em, seed=NIH_SEED)
+                        if pooled_em
+                        else (0.0, 1.0)
+                    ),
+                }
     elif suffix:
         print(
             f"[WARN] Missing paired report {latest_path.name}; skipping pooled 2,000-span summary.",

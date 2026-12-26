@@ -17,6 +17,8 @@ from PIL import Image, ImageDraw, ImageFont
 from benchmarks.synthetic_burnin import TUNING_PHI_VALUES
 
 _MARKERS: tuple[str, ...] = ("PA", "ERECT", "AP", "PORTABLE", "(L)", "R")
+_TRAIN_SIZES: tuple[int, ...] = (12, 14, 16, 18, 20, 22)
+MAX_TUNING_CXRS = 13
 _WINDOWS_FONTS = Path("C:/Windows/Fonts")
 _FONT_CANDIDATES = ("arial.ttf", "calibri.ttf", "DejaVuSans.ttf")
 
@@ -77,7 +79,7 @@ def _draw_augmented_sample(
         sy1 = min(band_h - 4, h - 4) if row == 0 else h - 4
 
         text = rng.choice(pool)
-        size = rng.randint(13, 21)
+        size = rng.choice(_TRAIN_SIZES)
         font = _load_font(size)
         bbox = draw.textbbox((0, 0), text, font=font)
         tw, th = max(12, int(bbox[2] - bbox[0])), max(10, int(bbox[3] - bbox[1]))
@@ -102,8 +104,8 @@ def _draw_augmented_sample(
             draw.text((mx0 + 2, my0 + 1), marker, fill=10, font=m_font)
 
         inverted = rng.random() < 0.78
-        bg_fill = rng.randint(0, 20) if inverted else rng.randint(220, 252)
-        fg_fill = rng.randint(215, 255) if inverted else rng.randint(0, 28)
+        bg_fill = rng.randint(18, 36) if inverted else rng.randint(220, 248)
+        fg_fill = rng.randint(190, 214) if inverted else rng.randint(0, 24)
         draw.rectangle([x0, y0, x1, y1], fill=bg_fill)
         draw.text((x0 + 2, y0 + 1), text, fill=fg_fill, font=font)
 
@@ -128,6 +130,8 @@ def build_yolo_burnin_dataset(
     max_tuning_cxrs: int = 13,
 ) -> Path:
     """Create a disjoint train/val YOLO dataset with marker-collision synthetic VN PHI."""
+    if not (0 <= max_tuning_cxrs <= MAX_TUNING_CXRS):
+        raise ValueError(f"max_tuning_cxrs must be in [0, {MAX_TUNING_CXRS}]")
     out = Path(output_dir)
     for split in ("train", "val"):
         (out / "images" / split).mkdir(parents=True, exist_ok=True)

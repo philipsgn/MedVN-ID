@@ -296,6 +296,7 @@ def test_api_hybrid_onnx_missing_model_fails_closed_to_quarantine(
 
 
 def test_api_blocks_noop_by_default_and_honors_env_ocr_mode(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     pytest.importorskip("fastapi")
@@ -321,6 +322,13 @@ def test_api_blocks_noop_by_default_and_honors_env_ocr_mode(
     # Env mode hybrid_onnx without model must be honored (not overridden by rapidocr default).
     monkeypatch.setenv("MEDDEID_OCR_MODE", "hybrid_onnx")
     assert client.get("/health").json()["ocr_engine_mode"] == "hybrid_onnx_misconfigured"
+
+    # Corrupt existing ONNX file must also report misconfigured on /health.
+    corrupt_onnx = tmp_path / "corrupt.onnx"
+    corrupt_onnx.write_bytes(b"corrupt-protobuf-bytes")
+    monkeypatch.setenv("MEDDEID_ONNX_MODEL_PATH", str(corrupt_onnx))
+    assert client.get("/health").json()["ocr_engine_mode"] == "hybrid_onnx_misconfigured"
+
     env_resp = client.post("/demo/synthetic")
     assert env_resp.status_code == 200
     assert env_resp.json()["status"] == "QUARANTINE"

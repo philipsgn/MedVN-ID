@@ -31,6 +31,7 @@ from meddeid_vn.models import AuditRecord, PipelineResult, PipelineStatus, Quara
 from meddeid_vn.pixel import (
     OcrEngineConfigError,
     OcrMode,
+    build_ocr_engine,
     build_ocr_engine_from_env,
 )
 from meddeid_vn.quarantine import evaluate_quarantine_gate, run_deid_pipeline
@@ -333,10 +334,34 @@ def create_app(
         os.environ.get("MEDDEID_ALLOW_NOOP_OCR", "").strip().lower() in {"1", "true", "yes"}
     )
 
+    onnx_check_cache: dict[tuple[str, int], bool] = {}
+
+    def _is_onnx_ready(raw_onnx: str) -> bool:
+        if not raw_onnx:
+            return False
+        path = Path(raw_onnx)
+        if not path.is_file():
+            return False
+        try:
+            mtime_ns = path.stat().st_mtime_ns
+        except OSError:
+            return False
+        cache_key = (raw_onnx, mtime_ns)
+        cached = onnx_check_cache.get(cache_key)
+        if cached is not None:
+            return cached
+        try:
+            build_ocr_engine("hybrid_onnx", path)
+            ok = True
+        except OcrEngineConfigError:
+            ok = False
+        onnx_check_cache[cache_key] = ok
+        return ok
+
     def _default_ocr_mode() -> str:
         raw_mode = os.environ.get("MEDDEID_OCR_MODE", "rapidocr").strip().lower() or "rapidocr"
         raw_onnx = os.environ.get("MEDDEID_ONNX_MODEL_PATH", "").strip()
-        onnx_ready = bool(raw_onnx and Path(raw_onnx).is_file())
+        onnx_ready = _is_onnx_ready(raw_onnx) if raw_mode in {"hybrid_onnx", "auto"} else False
         if raw_mode == "hybrid_onnx":
             return "hybrid_onnx" if onnx_ready else "hybrid_onnx_misconfigured"
         if raw_mode == "auto":

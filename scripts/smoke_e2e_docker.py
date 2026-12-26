@@ -11,11 +11,18 @@ from typing import Any
 
 import httpx
 import numpy as np
-from pydicom import dcmwrite
+from pydicom import dcmread, dcmwrite
 from pydicom.dataset import Dataset, FileMetaDataset
 from pydicom.uid import UID, ExplicitVRLittleEndian
 
 SYNTH_DEMO_PHI_TOKENS = ("TRẦN THỊ BÌNH", "001092012345", "DEMO_ONLY_PRIVATE_TAG")
+_FORBIDDEN_DEMO_REASONS = {"PIXEL_DECODE_OR_OCR_ERROR", "MISSING_OR_INVALID_KEY"}
+
+
+def _require(condition: bool, message: str) -> None:
+    """Enforce smoke check invariant even when Python runs with -O."""
+    if not condition:
+        raise RuntimeError(message)
 
 
 def _make_synthetic_ct_bytes() -> bytes:
@@ -72,69 +79,121 @@ def run_smoke_checks(
     """Run deterministic PHI-free smoke checks against the FastAPI API and optional web proxy."""
     # Check 1: /health contract & disclaimer banner.
     health_resp = api_client.get("/health")
-    assert health_resp.status_code == 200, f"/health returned {health_resp.status_code}"
+    _require(health_resp.status_code == 200, f"/health returned {health_resp.status_code}")
     health = health_resp.json()
-    assert health.get("status") == "ok"
-    assert health.get("in_memory_only") is True
-    assert "Nghị định 13/2023/NĐ-CP" in str(health.get("banner", ""))
-    assert isinstance(health.get("ocr_engine_mode"), str) and health["ocr_engine_mode"]
+    _require(health.get("status") == "ok", "Health status is not ok")
+    _require(health.get("in_memory_only") is True, "API did not report in_memory_only=True")
+    _require(
+        "Nghị định 13/2023/NĐ-CP" in str(health.get("banner", "")),
+        "Health banner missing Nghị định 13/2023/NĐ-CP notice",
+    )
+    ocr_mode = health.get("ocr_engine_mode")
+    _require(
+        ocr_mode in {"rapidocr", "hybrid_onnx"},
+        f"Unexpected or misconfigured ocr_engine_mode: {ocr_mode!r}",
+    )
 
     # Check 2: public noop bypass stays blocked (HTTP 400).
     noop_resp = api_client.post("/demo/synthetic?ocr_mode=noop")
-    assert noop_resp.status_code == 400, f"Expected HTTP 400 for noop, got {noop_resp.status_code}"
+    _require(
+        noop_resp.status_code == 400,
+        f"Expected HTTP 400 for noop, got {noop_resp.status_code}",
+    )
 
-    # Check 3: synthetic Vietnamese demo runs without leaking raw synthetic PHI.
+    # Check 3: synthetic Vietnamese demo runs cleanly without broken OCR or leaked PHI.
     demo_resp = api_client.post("/demo/synthetic")
-    assert demo_resp.status_code == 200, f"/demo/synthetic returned {demo_resp.status_code}"
+    _require(demo_resp.status_code == 200, f"/demo/synthetic returned {demo_resp.status_code}")
     demo_body = demo_resp.json()
     demo_status = str(demo_body.get("status"))
-    assert demo_status in {"CLEAN", "QUARANTINE"}
+    _require(
+        demo_status in {"CLEAN", "QUARANTINE"},
+        f"Unexpected synthetic demo status: {demo_status!r}",
+    )
+    demo_reasons = set(str(r) for r in demo_body.get("reasons", []))
+    _require(
+        not (demo_reasons & _FORBIDDEN_DEMO_REASONS),
+        f"Synthetic demo failed with infrastructure/OCR error reasons: {sorted(demo_reasons)}",
+    )
     for token in SYNTH_DEMO_PHI_TOKENS:
-        assert token not in demo_resp.text, "Synthetic PHI token leaked in API response"
+        _require(token not in demo_resp.text, "Synthetic PHI token leaked in API response")
+
+    clean_dicom_verified = False
     if demo_status == "CLEAN":
         dl = api_client.get(f"/cases/{demo_body['hashed_case_id']}/download")
-        assert dl.status_code == 200 and len(dl.content) > 0
+        _require(dl.status_code == 200 and len(dl.content) > 0, "Clean DICOM download failed")
+        clean_ds = dcmread(io.BytesIO(dl.content))
+        _require(
+            str(clean_ds.get("PatientIdentityRemoved", "")).strip().upper() == "YES",
+            "Clean DICOM missing PatientIdentityRemoved=YES",
+        )
+        _require(
+            all(not elem.tag.is_private for elem in clean_ds.iterall()),
+            "Clean DICOM retained private tags",
+        )
+        ds_text = str(clean_ds)
+        for token in SYNTH_DEMO_PHI_TOKENS:
+            _require(token not in ds_text, "Synthetic PHI token retained in clean DICOM")
+        clean_dicom_verified = True
 
     # Check 4: 3D CT rejected to quarantine, free-text review blocked, allowlisted review works.
     ct_resp = api_client.post(
         "/deidentify",
         files={"file": ("synth_ct.dcm", _make_synthetic_ct_bytes(), "application/dicom")},
     )
-    assert ct_resp.status_code == 200, f"/deidentify CT returned {ct_resp.status_code}"
+    _require(ct_resp.status_code == 200, f"/deidentify CT returned {ct_resp.status_code}")
     ct_body = ct_resp.json()
-    assert ct_body.get("status") == "QUARANTINE"
-    assert "UNSUPPORTED_MODALITY" in ct_body.get("reasons", [])
+    _require(ct_body.get("status") == "QUARANTINE", "3D CT was not quarantined")
+    _require(
+        "UNSUPPORTED_MODALITY" in ct_body.get("reasons", []),
+        "3D CT quarantine missing UNSUPPORTED_MODALITY reason",
+    )
     ct_case_id = str(ct_body["hashed_case_id"])
-    assert api_client.get(f"/cases/{ct_case_id}/download").status_code == 404
+    _require(
+        api_client.get(f"/cases/{ct_case_id}/download").status_code == 404,
+        "Quarantined CT must not be downloadable",
+    )
 
     bad_review = api_client.post(
         f"/quarantine/{ct_case_id}/review",
         json={"decision": "reject", "reason_code": "Patient Nguyen Van A"},
     )
-    assert bad_review.status_code == 422, f"Expected 422, got {bad_review.status_code}"
+    _require(
+        bad_review.status_code == 422,
+        f"Expected 422 for free-text review, got {bad_review.status_code}",
+    )
 
     good_review = api_client.post(
         f"/quarantine/{ct_case_id}/review",
         json={"decision": "reject", "reason_code": "manual_reject_3d"},
     )
-    assert good_review.status_code == 200 and good_review.json().get("status") == "resolved"
+    _require(
+        good_review.status_code == 200 and good_review.json().get("status") == "resolved",
+        "Allowlisted quarantine review failed",
+    )
     q_ids = {item["hashed_case_id"] for item in api_client.get("/quarantine").json()["items"]}
-    assert ct_case_id not in q_ids
+    _require(ct_case_id not in q_ids, "Resolved quarantine item still listed")
 
     # Check 5: optional Nginx SPA & /api reverse proxy.
     web_checked = False
     if web_client is not None:
         html_resp = web_client.get("/")
-        assert html_resp.status_code == 200 and "MedDeID-VN" in html_resp.text
+        _require(
+            html_resp.status_code == 200 and "MedDeID-VN" in html_resp.text,
+            "Web SPA root did not return expected MedDeID-VN HTML",
+        )
         proxy_resp = web_client.get("/api/health")
-        assert proxy_resp.status_code == 200 and proxy_resp.json().get("status") == "ok"
+        _require(
+            proxy_resp.status_code == 200 and proxy_resp.json().get("status") == "ok",
+            "Web /api/health proxy check failed",
+        )
         web_checked = True
 
     return {
         "ok": True,
-        "ocr_engine_mode": health["ocr_engine_mode"],
+        "ocr_engine_mode": ocr_mode,
         "noop_blocked": True,
         "synthetic_demo_status": demo_status,
+        "clean_dicom_verified": clean_dicom_verified,
         "ct_quarantine_verified": True,
         "review_allowlist_verified": True,
         "web_proxy_checked": web_checked,

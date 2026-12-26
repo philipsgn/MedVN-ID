@@ -41,6 +41,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Deterministic non-overlapping 2×N slots (`synthetic_burnin.py`); `pythonpath = ["."]` & `numpy>=1.26` (`pyproject.toml`).
 
 ### Fixed
+- **`BUG-003` (`codex-verify`):** Enforced `0 <= max_tuning_cxrs <= 13` and disjoint train sizes/contrasts (`ml/dataset_builder.py`), strict cluster-pair counts/sums (`benchmarks/verify_risk_profile.py`), corrupt-ONNX `/health` + compose mode gate (`api/app.py`, `docker-compose.yml`), and `_require()` + `dcmread` deep checks (`scripts/smoke_e2e_docker.py`).
 - **`BUG-001` / `BUG-002` (`codex-verify`):** Blocked public `ocr_mode=noop` (`HTTP 400`), wrapped corrupt ONNX init & rejected malformed ONNX tensors (fail-closed), defaulted `ocr_mode=None` (honor `MEDDEID_OCR_MODE`), routed worker OCR config errors via `_FailingOcrEngine` with audit, gave API config failures unique case IDs + audit rows, locked `ReviewRequest.reason_code` & `QuarantineView.tsx` to an allowlist, restored Celery positional arg order, and guarded v3/v4 pooling + CI formatting (`67/67` `pytest`).
 - Updated `.agents/skills/codex-verify/SKILL.md` for `codex-cli 0.174.0` (`--uncommitted` / PowerShell stdin).
 - Wrapped `deid` baseline inputs via in-memory `dcmwrite`/`dcmread` (`FileDataset`) to satisfy `deid==0.4.13` hashing requirement.

@@ -103,6 +103,15 @@ def test_build_yolo_burnin_dataset_creates_valid_splits_and_labels(tmp_path: Pat
     builder_src = Path("ml/dataset_builder.py").read_text(encoding="utf-8")
     assert "EVAL_PHI_VALUES" not in builder_src
 
+    from benchmarks.synthetic_burnin import EVAL_SIZES
+    from ml.dataset_builder import _TRAIN_SIZES
+
+    assert set(_TRAIN_SIZES).isdisjoint(set(EVAL_SIZES))
+    with pytest.raises(ValueError, match="max_tuning_cxrs"):
+        build_yolo_burnin_dataset(output_dir=tmp_path / "bad_hi", max_tuning_cxrs=14)
+    with pytest.raises(ValueError, match="max_tuning_cxrs"):
+        build_yolo_burnin_dataset(output_dir=tmp_path / "bad_neg", max_tuning_cxrs=-1)
+
 
 def test_onnx_burnin_detector_letterbox_unscale_and_nms() -> None:
     # Frame 100x200 -> input 200x200 => scale=1.0, pad_x=0, pad_y=50.

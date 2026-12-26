@@ -10,6 +10,7 @@ Every bug fix **must** follow `.agents/workflows/03-fix-bug-and-sync-docs.md`: a
 | --- | --- | --- | --- | --- | --- | --- |
 | `BUG-001` | 2026-12-26 | Critical | Stage 3 / API / Worker | Public `ocr_mode=noop` bypass, corrupt/malformed ONNX fail-open, env override, duplicate quarantine ID, free-text `reason_code` | `tests/test_ml_onnx_detector.py`, `tests/test_service_listener.py`, `tests/test_worker_pg_audit.py` | Fixed |
 | `BUG-002` | 2026-12-26 | High | Worker / Benchmarks | Celery positional arg shift and unguarded v3/v4 cross-pooling without cluster CI / ablation CI | `tests/test_worker_pg_audit.py::test_execute_deid_job_preserves_legacy_positional_signature` | Fixed |
+| `BUG-003` | 2026-12-26 | High | ML / Benchmarks / API / Infra | Overridable `max_tuning_cxrs` cap, overlapping train/eval sizes & contrasts, weak cluster validation, corrupt ONNX `/health`, `assert`-based smoke verifier | `tests/test_ml_onnx_detector.py`, `tests/test_service_listener.py`, `tests/test_smoke_e2e.py` | Fixed |
 
 ---
 
@@ -52,3 +53,13 @@ Copy this block under **Detailed Entries** for every new bug fix:
 - **Fix Summary:** Moved `onnx_model_path` to the end of `execute_deid_job` and `deidentify_file_task`; removed cross-suffix fallback and required explicit matching `ocr_engine_mode` plus `sys_clusters`/`emitted_clusters` arrays before pooling 2,000-span results (always emitting cluster bootstrap 95% CI); formatted ablation leak count with `format_ci_pct`.
 - **Regression Test:** `tests/test_worker_pg_audit.py::test_execute_deid_job_preserves_legacy_positional_signature`
 - **Docs Synced:** `docs/BUG_LOG.md`, `docs/CHECKLIST.md`, `CHANGELOG.md`
+
+### BUG-003: Close ML leakage, cluster-count, corrupt-ONNX `/health`, and smoke-verifier defects
+- **Date:** 2026-12-26
+- **Severity:** High
+- **Pipeline Stage:** ML / Benchmarks / API/UI / Infra
+- **Symptom:** `codex-verify` flagged: (1) `max_tuning_cxrs` accepted values outside `[0, 13]`; (2) `ml/dataset_builder.py` overlapped `EVAL_SIZES` (`15,17,19`) and eval contrasts; (3) `verify_risk_profile.py` checked only list type for cluster arrays; (4) `/health` & `docker-compose.yml` treated corrupt existing `.onnx` files or misconfigured modes as healthy; (5) `scripts/smoke_e2e_docker.py` used `assert` (stripped under `python -O`) and accepted any quarantine or non-empty download.
+- **Root Cause:** Missing bounds/invariant validation in dataset builder, pooling gate, health probe, and smoke script.
+- **Fix Summary:** Enforced `0 <= max_tuning_cxrs <= 13`, disjoint `_TRAIN_SIZES` & contrast ranges; validated cluster pair ints, lengths, and exact span/leak sums; cached ONNX initialization probe in `/health` and gated Docker `api` healthcheck on valid `ocr_engine_mode`; replaced `assert` with `_require()` and added forbidden-reason + `dcmread` private-tag/`PatientIdentityRemoved` checks in `scripts/smoke_e2e_docker.py`.
+- **Regression Test:** `tests/test_ml_onnx_detector.py::test_build_yolo_burnin_dataset_creates_valid_splits_and_labels`, `tests/test_service_listener.py::test_api_blocks_noop_by_default_and_honors_env_ocr_mode`, `tests/test_smoke_e2e.py::test_smoke_e2e_checks_pass_against_fastapi_app`
+- **Docs Synced:** `docs/BUG_LOG.md`, `CHANGELOG.md`

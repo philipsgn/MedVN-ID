@@ -34,3 +34,5 @@ def test_smoke_e2e_checks_pass_against_fastapi_app(monkeypatch: pytest.MonkeyPat
     assert summary["ct_quarantine_verified"] is True
     assert summary["review_allowlist_verified"] is True
     assert summary["web_proxy_checked"] is False
+    smoke_src = Path("scripts/smoke_e2e_docker.py").read_text(encoding="utf-8")
+    assert "assert " not in smoke_src
