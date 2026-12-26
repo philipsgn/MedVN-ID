@@ -28,9 +28,11 @@ export async function uploadDicom(
   const form = new FormData();
   form.append("file", file);
   const qs = new URLSearchParams({
-    ocr_mode: ocrMode,
     strict_full_image: String(strictFullImage),
   });
+  if (ocrMode !== "server_default") {
+    qs.set("ocr_mode", ocrMode);
+  }
   return parseJson<DeidentifyResponse>(
     await fetch(`${API_BASE}/deidentify?${qs.toString()}`, {
       method: "POST",
@@ -44,9 +46,11 @@ export async function runSyntheticDemo(
   strictFullImage: boolean,
 ): Promise<DeidentifyResponse> {
   const qs = new URLSearchParams({
-    ocr_mode: ocrMode,
     strict_full_image: String(strictFullImage),
   });
+  if (ocrMode !== "server_default") {
+    qs.set("ocr_mode", ocrMode);
+  }
   return parseJson<DeidentifyResponse>(
     await fetch(`${API_BASE}/demo/synthetic?${qs.toString()}`, {
       method: "POST",

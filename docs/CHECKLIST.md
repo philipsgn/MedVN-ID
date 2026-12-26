@@ -42,14 +42,14 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 - [x] `src/meddeid_vn/validate.py` — In-memory `dcmwrite`/`dcmread` round-trip, pixel shape/dtype, photometric, transfer syntax, markers & optional `dciodvfy` hook
 - [x] `src/meddeid_vn/quarantine.py` — Fail-closed decision gate, 2D modality guard, and end-to-end Stages 1–5 orchestrator (DB review queue persistence pending)
 - [x] `src/meddeid_vn/audit.py` — PHI-free `AuditSink` / `JsonlAuditSink` / `PostgresAuditSink`, `build_audit_sink_from_env`, fail-closed `process_dicom_file`, and batch summary exporter
-- [x] `src/meddeid_vn/cli.py` — Batch CLI (`check-profile`, `run --ocr {rapidocr,noop}`)
+- [x] `src/meddeid_vn/cli.py` — Batch CLI (`check-profile`, `run --ocr {rapidocr,hybrid_onnx,noop}`)
 - [x] `listener/` — `pynetdicom` C-STORE receiver, fail-closed Stages 1–6 audit-before-emit, hashed filenames (`listener/cstore_server.py`)
 - [x] `api/` — FastAPI backend (CORS, in-memory 15-min TTL, PNG previews, `/demo/synthetic`, quarantine review, benchmark + risk JSON)
 - [x] `web/` — Nordic Winter Editorial SPA (`Vite + React + TS + Tailwind v4`, `fragma-ui` motion, snowfall toggle; 2 main tabs on `/`, hidden `/engineering` console per `ADR-007`)
 - [x] `ml/` — Optional Kaggle GPU T4 YOLOv8n burn-in detector trainer + `OnnxBurnInDetector` / `HybridBurnInOcrEngine` (`ADR-008`; Kaggle run pending)
 - [x] `worker/` — Celery + Redis async queue tasks (`worker/tasks.py`, JSON-only, fail-closed)
 - [x] `benchmarks/` — Clopper-Pearson 95% CI metrics, disjoint Vietnamese synthetic burn-in (non-overlapping slots), real `dicom-anonymizer`/`deid` runners, IDC ultrasound fetcher, full 200-DICOM + 1,000-span runner (`docs/BENCHMARK_RESULTS.md`)
-- [x] `tests/` — Core unit & integration tests (58 synthetic + public DICOM tests: foundation, HMAC/UID/date-shift, whitelist, pixel ROI/border-canvas/ONNX-hybrid/multi-frame, real `RapidOCR`, validation, fail-closed quarantine, baselines, FastAPI TTL/CORS/previews/demo, C-STORE, Celery worker, `PostgresAuditSink`, YOLO dataset builder)
+- [x] `tests/` — Core unit & integration tests (67 synthetic + public DICOM tests: foundation, HMAC/UID/date-shift, whitelist, pixel ROI/border-canvas/ONNX-hybrid/multi-frame, real `RapidOCR`, validation, fail-closed quarantine, baselines, FastAPI TTL/CORS/previews/demo, C-STORE, Celery worker, `PostgresAuditSink`, YOLO dataset builder)
 - [x] `Dockerfile`, `web/Dockerfile`, `docker-compose.yml` (one-command stack: API, web Nginx SPA, worker, Redis, MinIO, PostgreSQL; `docker compose config --quiet` passed; live `docker compose up` deferred until release)
 - [x] `.github/workflows/ci.yml` — Automated pytest, ruff, mypy, and `< 8 KB` doc checks
 
@@ -59,7 +59,7 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 - [ ] Evaluation set independent from rule-tuning set, with human-labeled ground truth (disjoint synthetic eval + `[:13]` tuning cap verified; external real VN hospital human-labeled set pending)
 - [x] Real baselines (`dicom-anonymizer`, `deid`, PS3.15 self-impl) and ablations executed
 - [x] Every metric reports Clopper-Pearson 95% CI, sample size, and unit of analysis; no absolute claims (`cluster_bootstrap_ci` also wired)
-- [x] Fail-closed quarantine behavior verified by automated tests (`59/59` `pytest` passing)
+- [x] Fail-closed quarantine behavior verified by automated tests (`67/67` `pytest` passing)
 - [x] Limitations & Threats to Validity section published with failure-case images (`docs/DATA_AND_COMPLIANCE.md`; gallery in gitignored `data/output/benchmarks/failure_gallery/`, cataloged in `docs/BENCHMARK_RESULTS.md`)
 - [ ] Green `pytest`, green CI, single-command Docker, fixed seeds (`pytest`/`ruff`/`mypy`/`web` build/`docker compose config --quiet` verified; live `docker compose up` deferred until release)
 - [x] Data statement, source attribution, and licensing documented (`docs/DATA_AND_COMPLIANCE.md`, `docs/DATASET_CHECKLIST.md`)

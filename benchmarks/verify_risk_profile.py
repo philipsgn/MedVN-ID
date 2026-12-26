@@ -201,6 +201,8 @@ def _run_nih_cxr_check(
         "emitted_leak_rate_cluster_ci_95": list(emitted_leak_cluster_ci),
         "system_emitted_leak_vs_all_spans_ci_95": list(sys_leak_ci),
         "system_emitted_leak_cluster_ci_95": list(sys_leak_cluster_ci),
+        "sys_clusters": [list(pair) for pair in sys_clusters],
+        "emitted_clusters": [list(pair) for pair in emitted_clusters],
         "ablation_no_second_pass": {
             "passed_images": nosec_passed,
             "emitted_spans": nosec_emitted_spans,
@@ -313,35 +315,79 @@ def main() -> int:
 
     combined: dict[str, Any] | None = None
     latest_path = OUT_DIR / f"latest_report{suffix}.json"
-    if not latest_path.exists():
-        latest_path = OUT_DIR / "latest_report.json"
     if latest_path.exists():
         latest = json.loads(latest_path.read_text(encoding="utf-8"))
-        mont = latest["pixel_1000_span"]
-        tot_spans = int(mont["total_synthetic_spans"]) + int(nih_res["total_synthetic_spans"])
-        tot_leaked = int(mont["emitted_leaked"]) + int(nih_res["emitted_leaked"])
-        tot_emitted_spans = int(mont["emitted_spans"]) + int(nih_res["emitted_spans"])
-        tot_emitted_redacted = int(mont["emitted_redacted"]) + int(nih_res["emitted_redacted"])
-        tot_passed = int(mont["full_passed_images"]) + int(nih_res["full_passed_images"])
-        tot_quar = int(mont["full_quarantined_images"]) + int(nih_res["full_quarantined_images"])
-        combined = {
-            "images_evaluated": tot_passed + tot_quar,
-            "total_synthetic_spans": tot_spans,
-            "full_passed_images": tot_passed,
-            "full_quarantined_images": tot_quar,
-            "quarantine_rate_ci_95": list(clopper_pearson_ci(tot_quar, tot_passed + tot_quar)),
-            "emitted_spans": tot_emitted_spans,
-            "emitted_redacted": tot_emitted_redacted,
-            "emitted_leaked": tot_leaked,
-            "emitted_leak_rate_ci_95": list(
-                clopper_pearson_ci(tot_leaked, tot_emitted_spans)
-                if tot_emitted_spans > 0
-                else (0.0, 1.0)
-            ),
-            "system_emitted_leak_vs_all_spans_ci_95": list(
-                clopper_pearson_ci(tot_leaked, tot_spans)
-            ),
-        }
+        latest_mode = latest.get("ocr_engine_mode")
+        mont = latest.get("pixel_1000_span", {})
+        mont_sys = mont.get("sys_clusters")
+        nih_sys = nih_res.get("sys_clusters")
+        mont_em = mont.get("emitted_clusters")
+        nih_em = nih_res.get("emitted_clusters")
+        clusters_ok = (
+            isinstance(mont_sys, list)
+            and isinstance(nih_sys, list)
+            and isinstance(mont_em, list)
+            and isinstance(nih_em, list)
+        )
+        if latest_mode != ocr_mode:
+            print(
+                f"[WARN] Skipping pooled 2,000-span summary: {latest_path.name} uses "
+                f"ocr_engine_mode={latest_mode!r}, expected {ocr_mode!r}",
+                flush=True,
+            )
+        elif not clusters_ok:
+            print(
+                f"[WARN] Skipping pooled 2,000-span summary: {latest_path.name} lacks "
+                "per-image cluster arrays required for bootstrap 95% CI",
+                flush=True,
+            )
+        else:
+            tot_spans = int(mont["total_synthetic_spans"]) + int(nih_res["total_synthetic_spans"])
+            tot_leaked = int(mont["emitted_leaked"]) + int(nih_res["emitted_leaked"])
+            tot_emitted_spans = int(mont["emitted_spans"]) + int(nih_res["emitted_spans"])
+            tot_emitted_redacted = int(mont["emitted_redacted"]) + int(nih_res["emitted_redacted"])
+            tot_passed = int(mont["full_passed_images"]) + int(nih_res["full_passed_images"])
+            tot_quar = int(mont["full_quarantined_images"]) + int(
+                nih_res["full_quarantined_images"]
+            )
+            pooled_sys = [(int(a), int(b)) for a, b in [*mont_sys, *nih_sys]]
+            pooled_em = [(int(a), int(b)) for a, b in [*mont_em, *nih_em]]
+            combined = {
+                "ocr_engine_mode": ocr_mode,
+                "images_evaluated": tot_passed + tot_quar,
+                "total_synthetic_spans": tot_spans,
+                "full_passed_images": tot_passed,
+                "full_quarantined_images": tot_quar,
+                "quarantine_rate_ci_95": list(
+                    clopper_pearson_ci(tot_quar, tot_passed + tot_quar)
+                ),
+                "emitted_spans": tot_emitted_spans,
+                "emitted_redacted": tot_emitted_redacted,
+                "emitted_leaked": tot_leaked,
+                "emitted_leak_rate_ci_95": list(
+                    clopper_pearson_ci(tot_leaked, tot_emitted_spans)
+                    if tot_emitted_spans > 0
+                    else (0.0, 1.0)
+                ),
+                "system_emitted_leak_vs_all_spans_ci_95": list(
+                    clopper_pearson_ci(tot_leaked, tot_spans)
+                ),
+                "system_emitted_leak_cluster_ci_95": list(
+                    cluster_bootstrap_ci(pooled_sys, seed=NIH_SEED)
+                    if pooled_sys
+                    else (0.0, 0.0)
+                ),
+                "emitted_leak_rate_cluster_ci_95": list(
+                    cluster_bootstrap_ci(pooled_em, seed=NIH_SEED)
+                    if pooled_em
+                    else (0.0, 1.0)
+                ),
+            }
+    elif suffix:
+        print(
+            f"[WARN] Missing paired report {latest_path.name}; skipping pooled 2,000-span summary.",
+            flush=True,
+        )
 
     hw = f"{platform.processor()} ({os.cpu_count()} logical cores, {platform.system()})"
     payload = {

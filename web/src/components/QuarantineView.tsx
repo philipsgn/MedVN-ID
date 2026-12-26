@@ -7,6 +7,15 @@ interface QuarantineViewProps {
   onQueueChanged: () => void;
 }
 
+const REASON_CODES = [
+  "manual_review_verified",
+  "manual_review_approved",
+  "manual_review_rejected",
+  "manual_reject_3d",
+  "manual_reject_phi",
+  "manual_review",
+] as const;
+
 export function QuarantineView({ onQueueChanged }: QuarantineViewProps) {
   const [items, setItems] = useState<QuarantineItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -64,16 +73,19 @@ export function QuarantineView({ onQueueChanged }: QuarantineViewProps) {
 
       <div className="fg-enter-d1 nw-glass rounded-full px-4 py-1.5 flex items-center gap-2.5 max-w-md">
         <Tag className="h-4 w-4 text-[#7C5A14] shrink-0" strokeWidth={1.6} />
-        <input
+        <select
           id="reason-code"
-          type="text"
-          maxLength={64}
           value={reasonCode}
           onChange={(e) => setReasonCode(e.target.value)}
           aria-label="Review reason code"
-          className="w-full min-h-[34px] bg-transparent text-xs font-mono-tech text-[#141C18] focus:outline-none"
-          placeholder="manual_review_verified"
-        />
+          className="w-full min-h-[34px] bg-transparent text-xs font-mono-tech text-[#141C18] focus:outline-none cursor-pointer"
+        >
+          {REASON_CODES.map((code) => (
+            <option key={code} value={code}>
+              {code}
+            </option>
+          ))}
+        </select>
       </div>
 
       {feedback && (

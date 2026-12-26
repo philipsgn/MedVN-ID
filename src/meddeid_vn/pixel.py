@@ -256,13 +256,22 @@ class OnnxBurnInDetector:
         raw_out = np.asarray(self._session.run(None, {self._input_name: tensor})[0], np.float32)
 
         if raw_out.ndim == 3:
+            if raw_out.shape[0] != 1:
+                raise ValueError(f"Malformed ONNX detector batch size={raw_out.shape[0]}")
             raw_out = raw_out[0]
         if raw_out.ndim != 2:
-            return []
+            raise ValueError(f"Malformed ONNX detector output ndim={raw_out.ndim}")
         # Support both YOLOv8 ONNX layouts: (5, N) and (N, 5).
-        preds = raw_out.T if raw_out.shape[0] == 5 and raw_out.shape[1] != 5 else raw_out
-        if preds.shape[1] < 5:
+        if raw_out.shape[0] == 5 and raw_out.shape[1] != 5:
+            preds = raw_out.T
+        elif raw_out.shape[1] == 5:
+            preds = raw_out
+        else:
+            raise ValueError(f"Malformed ONNX detector output shape={raw_out.shape}")
+        if preds.size == 0:
             return []
+        if not np.all(np.isfinite(preds)):
+            raise ValueError("Malformed ONNX detector output contains non-finite values")
 
         scores = preds[:, 4]
         mask = scores >= self._conf_threshold
@@ -344,9 +353,13 @@ def build_ocr_engine(
             raise OcrEngineConfigError(
                 "hybrid_onnx mode requires an existing ONNX model file"
             )
+        try:
+            detector = OnnxBurnInDetector(model_path=raw_path, conf_threshold=conf_threshold)
+        except Exception as exc:
+            raise OcrEngineConfigError("Failed to initialize ONNX burn-in detector") from exc
         return HybridBurnInOcrEngine(
             primary=RapidOcrAdapter(scan_border_strips=scan_border_strips),
-            detector=OnnxBurnInDetector(model_path=raw_path, conf_threshold=conf_threshold),
+            detector=detector,
         )
     raise OcrEngineConfigError(f"Unsupported OCR mode: {mode}")
 

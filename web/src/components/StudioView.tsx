@@ -30,7 +30,7 @@ interface StudioViewProps {
 }
 
 export function StudioView({ onCaseProcessed }: StudioViewProps) {
-  const [ocrMode, setOcrMode] = useState<OcrMode>("rapidocr");
+  const [ocrMode, setOcrMode] = useState<OcrMode>("server_default");
   const [strictFullImage, setStrictFullImage] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -164,16 +164,18 @@ export function StudioView({ onCaseProcessed }: StudioViewProps) {
         {/* Slender Icon Controls */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-1">
           <div className="inline-flex items-center gap-1 rounded-full bg-[#143D2B]/[0.05] p-1">
-            {(["rapidocr", "noop"] as const).map((mode) => (
+            {(["server_default", "rapidocr", "hybrid_onnx"] as const).map((mode) => (
               <button
                 key={mode}
                 type="button"
                 onClick={() => setOcrMode(mode)}
                 aria-pressed={ocrMode === mode}
                 title={
-                  mode === "rapidocr"
-                    ? "Run border-canvas OCR + mandatory 2nd-pass check"
-                    : "Skip OCR for fast metadata/crypto checks"
+                  mode === "server_default"
+                    ? "Use server-configured MEDDEID_OCR_MODE"
+                    : mode === "rapidocr"
+                      ? "Run border-canvas RapidOCR + mandatory 2nd-pass check"
+                      : "Run RapidOCR + optional YOLOv8n ONNX detector (fail-closed if missing)"
                 }
                 className={`cursor-pointer fg-press min-h-[34px] inline-flex items-center gap-1.5 rounded-full px-3.5 text-xs font-mono-tech ${
                   ocrMode === mode
@@ -182,7 +184,11 @@ export function StudioView({ onCaseProcessed }: StudioViewProps) {
                 }`}
               >
                 <ScanEye className="h-3.5 w-3.5" strokeWidth={1.6} />
-                {mode === "rapidocr" ? "RapidOCR" : "No-Op"}
+                {mode === "server_default"
+                  ? "Default"
+                  : mode === "rapidocr"
+                    ? "RapidOCR"
+                    : "Hybrid ONNX"}
               </button>
             ))}
           </div>

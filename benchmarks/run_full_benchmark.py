@@ -429,6 +429,8 @@ def _run_pixel_benchmark(
         "emitted_leak_rate_cluster_ci_95": list(emitted_leak_cluster_ci),
         "system_emitted_leak_vs_all_spans_ci_95": list(sys_leak_ci),
         "system_emitted_leak_cluster_ci_95": list(sys_leak_cluster_ci),
+        "sys_clusters": [list(pair) for pair in sys_clusters],
+        "emitted_clusters": [list(pair) for pair in emitted_clusters],
         "mean_false_redaction_rate": float(np.mean(false_red_rates)) if false_red_rates else 0.0,
         "max_false_redaction_rate": float(np.max(false_red_rates)) if false_red_rates else 0.0,
         "central_lung_hits_on_passed": central_lung_hits,
@@ -528,6 +530,12 @@ def main() -> int:
         if pixel_res["emitted_spans"] > 0
         else "`0` spans emitted"
     )
+    ab_res = pixel_res["ablation_no_second_pass"]
+    ab_fmt = (
+        format_ci_pct(ab_res["emitted_leaked"], ab_res["emitted_spans"])
+        if ab_res["emitted_spans"] > 0
+        else "`0` spans emitted"
+    )
     lines.extend(
         [
             "",
@@ -570,9 +578,7 @@ def main() -> int:
             ),
             (
                 "- **Ablation (no 2nd-pass OCR):** "
-                f"passed=`{pixel_res['ablation_no_second_pass']['passed_images']}`, "
-                f"emitted_leaked=`{pixel_res['ablation_no_second_pass']['emitted_leaked']}/"
-                f"{pixel_res['ablation_no_second_pass']['emitted_spans']}`"
+                f"passed=`{ab_res['passed_images']}`, emitted_leaked={ab_fmt}"
             ),
             (
                 "- **CPU throughput (est. single-pass):** "

@@ -216,3 +216,61 @@ def test_build_ocr_engine_factory_modes_and_fail_closed(
     )
     assert isinstance(auto_present, HybridBurnInOcrEngine)
     assert mode_present == "hybrid_onnx"
+
+
+def test_build_ocr_engine_corrupt_onnx_wraps_config_error(tmp_path: Path) -> None:
+    corrupt = tmp_path / "corrupt.onnx"
+    corrupt.write_bytes(b"not-a-valid-onnx-protobuf")
+    with pytest.raises(OcrEngineConfigError, match="Failed to initialize ONNX"):
+        build_ocr_engine("hybrid_onnx", corrupt)
+
+
+def test_onnx_detector_malformed_output_fails_closed() -> None:
+    class _MalformedSession:
+        def __init__(self, output: NDArray[np.float32]) -> None:
+            self._output = output
+
+        def get_inputs(self) -> list[_FakeInput]:
+            return [_FakeInput()]
+
+        def run(self, _outputs: Any, _feeds: dict[str, Any]) -> list[NDArray[np.float32]]:
+            return [self._output]
+
+    bad_ndim = OnnxBurnInDetector(
+        model_path="unused.onnx",
+        input_size=200,
+        session=_MalformedSession(np.zeros((10,), dtype=np.float32)),
+    )
+    with pytest.raises(ValueError, match="Malformed ONNX"):
+        bad_ndim.detect(np.full((64, 64), 120, dtype=np.uint8))
+
+    bad_cols = OnnxBurnInDetector(
+        model_path="unused.onnx",
+        input_size=200,
+        session=_MalformedSession(np.zeros((2, 3), dtype=np.float32)),
+    )
+    profile = load_profile(PROFILE_PATH)
+    ds = _make_cr_dicom(np.full((64, 64), 120, dtype=np.uint8))
+    _, report = redact_burned_in_text(ds, profile, bad_cols)
+    assert QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR in report.quarantine_reasons
+
+    for bad_arr in (
+        np.zeros((1, 4, 8400), dtype=np.float32),
+        np.zeros((1, 0, 8), dtype=np.float32),
+        np.zeros((2, 5, 10), dtype=np.float32),
+        np.full((1, 5, 10), np.nan, dtype=np.float32),
+    ):
+        det = OnnxBurnInDetector(
+            model_path="unused.onnx",
+            input_size=200,
+            session=_MalformedSession(bad_arr),
+        )
+        _, rep = redact_burned_in_text(ds, profile, det)
+        assert QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR in rep.quarantine_reasons
+
+    empty_ok = OnnxBurnInDetector(
+        model_path="unused.onnx",
+        input_size=200,
+        session=_MalformedSession(np.zeros((1, 5, 0), dtype=np.float32)),
+    )
+    assert empty_ok.detect(np.full((64, 64), 120, dtype=np.uint8)) == []

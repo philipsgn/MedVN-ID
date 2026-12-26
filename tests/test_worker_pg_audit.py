@@ -23,7 +23,7 @@ from meddeid_vn.audit import (
 from meddeid_vn.config import load_profile
 from meddeid_vn.models import AuditRecord, PipelineStatus, QuarantineReason
 from meddeid_vn.pixel import OcrDetection
-from worker.tasks import celery_app, deidentify_file_task
+from worker.tasks import celery_app, deidentify_file_task, execute_deid_job
 
 TEST_KEY = b"unit-test-synthetic-key-00000001"
 TEST_KEY_STR = TEST_KEY.decode("ascii")
@@ -276,3 +276,46 @@ def test_celery_task_eager_fails_closed_on_missing_key_and_corrupt_input(
     assert corrupt_res["status"] == "QUARANTINE"
     assert "CORRUPT_INPUT" in corrupt_res["reasons"]
     assert not out_dir.exists() or list(out_dir.glob("*.dcm")) == []
+
+
+def test_execute_deid_job_missing_onnx_quarantines_and_audits(tmp_path: Path) -> None:
+    src = _make_synthetic_cr_dicom(tmp_path / "valid_onnx.dcm")
+    out_dir = tmp_path / "clean"
+    q_dir = tmp_path / "quarantine"
+    audit_path = tmp_path / "audit.jsonl"
+
+    res = execute_deid_job(
+        input_path=str(src),
+        output_dir=str(out_dir),
+        quarantine_dir=str(q_dir),
+        profile_path=str(PROFILE_PATH),
+        audit_log_path=str(audit_path),
+        ocr_mode="hybrid_onnx",
+        env={"MEDDEID_K_PROJECT": TEST_KEY_STR},
+    )
+    assert res["status"] == "QUARANTINE"
+    assert "PIXEL_DECODE_OR_OCR_ERROR" in res["reasons"]
+    assert audit_path.exists()
+    assert list(q_dir.glob("*.json"))
+    assert not out_dir.exists() or list(out_dir.glob("*.dcm")) == []
+
+
+def test_execute_deid_job_preserves_legacy_positional_signature(tmp_path: Path) -> None:
+    src = _make_synthetic_cr_dicom(tmp_path / "legacy_pos.dcm")
+    out_dir = tmp_path / "clean"
+    q_dir = tmp_path / "quarantine"
+    audit_path = tmp_path / "audit.jsonl"
+
+    res = execute_deid_job(
+        str(src),
+        str(out_dir),
+        str(q_dir),
+        str(PROFILE_PATH),
+        str(audit_path),
+        "noop",
+        True,
+        False,
+        {"MEDDEID_K_PROJECT": TEST_KEY_STR},
+    )
+    assert res["status"] == "CLEAN"
+    assert (out_dir / f"{res['hashed_case_id']}.dcm").exists()

@@ -62,8 +62,8 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser.add_argument(
         "--ocr",
         choices=("rapidocr", "hybrid_onnx", "noop"),
-        default="rapidocr",
-        help="OCR engine backend (rapidocr, hybrid_onnx, or noop).",
+        default=None,
+        help="OCR engine backend (defaults to MEDDEID_OCR_MODE or rapidocr).",
     )
     run_parser.add_argument(
         "--onnx-model",

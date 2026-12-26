@@ -2,7 +2,7 @@ export type NavTab = "studio" | "quarantine";
 
 export type EngineeringTab = "pipeline" | "verification";
 
-export type OcrMode = "rapidocr" | "noop";
+export type OcrMode = "server_default" | "rapidocr" | "hybrid_onnx";
 
 export interface HealthResponse {
   status: string;

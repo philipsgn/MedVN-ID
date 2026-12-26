@@ -8,7 +8,8 @@ Every bug fix **must** follow `.agents/workflows/03-fix-bug-and-sync-docs.md`: a
 
 | Bug ID | Date | Severity | Stage | Summary | Regression Test | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| — | — | — | — | No bugs logged yet (documentation phase) | — | — |
+| `BUG-001` | 2026-12-26 | Critical | Stage 3 / API / Worker | Public `ocr_mode=noop` bypass, corrupt/malformed ONNX fail-open, env override, duplicate quarantine ID, free-text `reason_code` | `tests/test_ml_onnx_detector.py`, `tests/test_service_listener.py`, `tests/test_worker_pg_audit.py` | Fixed |
+| `BUG-002` | 2026-12-26 | High | Worker / Benchmarks | Celery positional arg shift and unguarded v3/v4 cross-pooling without cluster CI / ablation CI | `tests/test_worker_pg_audit.py::test_execute_deid_job_preserves_legacy_positional_signature` | Fixed |
 
 ---
 
@@ -32,4 +33,22 @@ Copy this block under **Detailed Entries** for every new bug fix:
 
 ## Detailed Entries
 
-*(Initialized cleanly on 2026-12-19 — ready for implementation phase.)*
+### BUG-001: Harden OCR/ONNX fail-closed paths, public `noop` guard, and review `reason_code`
+- **Date:** 2026-12-26
+- **Severity:** Critical (PHI leak / fail-open)
+- **Pipeline Stage:** Stage 3 Pixel OCR / API/UI / Worker
+- **Symptom:** `codex-verify` flagged: (1) public API accepted `ocr_mode=noop`; (2) corrupt `.onnx` raised raw runtime errors instead of `OcrEngineConfigError`; (3) malformed ONNX tensors returned `[]`; (4) explicit `"rapidocr"` defaults ignored `MEDDEID_OCR_MODE`; (5) worker OCR config errors raised before audit/manifest write; (6) API config failures shared one `case_id` with empty audits; (7) `ReviewRequest.reason_code` accepted arbitrary free text.
+- **Root Cause:** Factory wiring assumed valid ONNX artifacts, used explicit `"rapidocr"` defaults, lacked a `noop` exposure gate, and left review codes unvalidated.
+- **Fix Summary:** Disabled `noop` on `create_app()` unless `allow_noop_ocr=True`/env opt-in (`HTTP 400`); wrapped `OnnxBurnInDetector` init in `OcrEngineConfigError`; enforced batch size `1`, exact `5`-column `(5, N)`/`(N, 5)` shape, and `np.isfinite` on ONNX tensors so Stage 3 quarantines; defaulted `ocr_mode=None` across CLI/API/worker and `StudioView.tsx` (`server_default`/`rapidocr`/`hybrid_onnx`); reported `hybrid_onnx_misconfigured`/`noop_disabled` on `/health`; routed worker config errors through `_FailingOcrEngine`; hashed API config failures per `SOPInstanceUID` (UUID fallback when empty) with a PHI-free `AuditRecord`; restricted `ReviewRequest.reason_code` and `QuarantineView.tsx` to an explicit allowlist.
+- **Regression Test:** `tests/test_ml_onnx_detector.py::test_build_ocr_engine_corrupt_onnx_wraps_config_error`, `::test_onnx_detector_malformed_output_fails_closed`, `tests/test_worker_pg_audit.py::test_execute_deid_job_missing_onnx_quarantines_and_audits`, `tests/test_service_listener.py::test_api_blocks_noop_by_default_and_honors_env_ocr_mode`, `::test_api_ocr_config_errors_use_distinct_case_ids_and_reject_free_text_reason`
+- **Docs Synced:** `docs/BUG_LOG.md`, `docs/CHECKLIST.md`, `CHANGELOG.md`
+
+### BUG-002: Restore Celery positional signature and guard benchmark v3/v4 pooling & CI formatting
+- **Date:** 2026-12-26
+- **Severity:** High
+- **Pipeline Stage:** Worker / Benchmarks
+- **Symptom:** `onnx_model_path` inserted before `strict_full_image` shifted legacy positional Celery args; `verify_risk_profile.py` fell back to unsuffixed `latest_report.json` without checking `ocr_engine_mode` and omitted pooled cluster bootstrap CI; `run_full_benchmark.py` omitted 95% CI on the no-2nd-pass ablation line.
+- **Root Cause:** New optional argument was not appended at the end; report loaders lacked mode-match checks and serialized cluster pairs.
+- **Fix Summary:** Moved `onnx_model_path` to the end of `execute_deid_job` and `deidentify_file_task`; removed cross-suffix fallback and required explicit matching `ocr_engine_mode` plus `sys_clusters`/`emitted_clusters` arrays before pooling 2,000-span results (always emitting cluster bootstrap 95% CI); formatted ablation leak count with `format_ci_pct`.
+- **Regression Test:** `tests/test_worker_pg_audit.py::test_execute_deid_job_preserves_legacy_positional_signature`
+- **Docs Synced:** `docs/BUG_LOG.md`, `docs/CHECKLIST.md`, `CHANGELOG.md`

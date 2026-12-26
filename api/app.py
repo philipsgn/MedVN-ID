@@ -6,6 +6,7 @@ import io
 import json
 import os
 import time
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal
@@ -14,7 +15,7 @@ import numpy as np
 from fastapi import FastAPI, File, HTTPException, Query, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 from pydicom import dcmread, dcmwrite
 from pydicom.dataset import Dataset
 
@@ -47,11 +48,21 @@ DEFAULT_CORS_ORIGINS = (
 )
 
 
+ReviewReasonCode = Literal[
+    "manual_review_verified",
+    "manual_review_approved",
+    "manual_review_rejected",
+    "manual_reject_3d",
+    "manual_reject_phi",
+    "manual_review",
+]
+
+
 class ReviewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     decision: Literal["approve", "reject"]
-    reason_code: str = Field(min_length=1, max_length=64)
+    reason_code: ReviewReasonCode
 
 
 class InMemoryCaseStore:
@@ -298,6 +309,7 @@ def create_app(
     clock: Callable[[], float] = time.monotonic,
     benchmark_json_path: Path | str = DEFAULT_BENCHMARK_JSON,
     risk_json_path: Path | str = DEFAULT_RISK_JSON,
+    allow_noop_ocr: bool = False,
 ) -> FastAPI:
     app = FastAPI(
         title="MedDeID-VN Platform API",
@@ -317,18 +329,35 @@ def create_app(
     bench_path = Path(benchmark_json_path)
     risk_path = Path(risk_json_path)
 
+    noop_allowed = allow_noop_ocr or (
+        os.environ.get("MEDDEID_ALLOW_NOOP_OCR", "").strip().lower() in {"1", "true", "yes"}
+    )
+
     def _default_ocr_mode() -> str:
         raw_mode = os.environ.get("MEDDEID_OCR_MODE", "rapidocr").strip().lower() or "rapidocr"
         raw_onnx = os.environ.get("MEDDEID_ONNX_MODEL_PATH", "").strip()
-        if raw_mode in ("hybrid_onnx", "auto") and raw_onnx and Path(raw_onnx).is_file():
-            return "hybrid_onnx"
-        return "rapidocr"
+        onnx_ready = bool(raw_onnx and Path(raw_onnx).is_file())
+        if raw_mode == "hybrid_onnx":
+            return "hybrid_onnx" if onnx_ready else "hybrid_onnx_misconfigured"
+        if raw_mode == "auto":
+            return "hybrid_onnx" if onnx_ready else "rapidocr"
+        if raw_mode == "noop":
+            return "noop" if noop_allowed else "noop_disabled"
+        if raw_mode == "rapidocr":
+            return "rapidocr"
+        return "invalid_ocr_mode"
 
     def _process_dataset(
         ds: Dataset,
-        ocr_mode: OcrMode,
+        ocr_mode: OcrMode | None,
         strict_full_image: bool,
     ) -> dict[str, Any]:
+        requested_mode = (
+            ocr_mode if ocr_mode is not None else os.environ.get("MEDDEID_OCR_MODE", "rapidocr")
+        ).strip().lower() or "rapidocr"
+        if requested_mode == "noop" and not noop_allowed:
+            raise HTTPException(status_code=400, detail="noop OCR mode is disabled")
+
         try:
             key = load_project_key()
         except InvalidProjectKeyError:
@@ -349,13 +378,23 @@ def create_app(
         try:
             ocr_engine, _ = build_ocr_engine_from_env(mode=ocr_mode)
         except OcrEngineConfigError:
-            case_id = hash_case_id(key, f"ocr_cfg:{ocr_mode}")
+            sop_uid = str(ds.get("SOPInstanceUID", "")).strip()
+            study_token = sop_uid if sop_uid else f"anon:{uuid.uuid4().hex}"
+            case_id = hash_case_id(key, f"ocr_cfg:{study_token}:{ocr_mode or 'env'}")
             held = evaluate_quarantine_gate(
                 case_id,
                 profile,
                 [QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR],
             )
-            store.put_quarantine(held, [])
+            audit = AuditRecord(
+                action="pixel_ocr_init",
+                tag_category="pixel_ocr",
+                hashed_case_id=case_id,
+                outcome=PipelineStatus.QUARANTINE,
+                quarantine_reason=QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR,
+                profile_version=profile_version,
+            )
+            store.put_quarantine(held, [audit])
             return {
                 **held.model_dump(),
                 "has_preview": False,
@@ -435,9 +474,14 @@ def create_app(
     @app.post("/deidentify")
     async def deidentify(
         file: UploadFile = File(...),  # noqa: B008
-        ocr_mode: OcrMode = Query(default="rapidocr"),  # noqa: B008
+        ocr_mode: OcrMode | None = Query(default=None),  # noqa: B008
         strict_full_image: bool = Query(default=False),
     ) -> dict[str, Any]:
+        requested_mode = (
+            ocr_mode if ocr_mode is not None else os.environ.get("MEDDEID_OCR_MODE", "rapidocr")
+        ).strip().lower() or "rapidocr"
+        if requested_mode == "noop" and not noop_allowed:
+            raise HTTPException(status_code=400, detail="noop OCR mode is disabled")
         raw_bytes = await file.read()
         try:
             key = load_project_key()
@@ -474,7 +518,7 @@ def create_app(
 
     @app.post("/demo/synthetic")
     def demo_synthetic(
-        ocr_mode: OcrMode = Query(default="rapidocr"),  # noqa: B008
+        ocr_mode: OcrMode | None = Query(default=None),  # noqa: B008
         strict_full_image: bool = Query(default=False),
     ) -> dict[str, Any]:
         ds = _make_synthetic_demo_dicom()

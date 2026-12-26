@@ -11,9 +11,25 @@ from celery import Celery  # type: ignore[import-untyped]
 from meddeid_vn.audit import build_audit_sink_from_env, process_dicom_file
 from meddeid_vn.config import load_profile
 from meddeid_vn.crypto import InvalidProjectKeyError, validate_project_key
-from meddeid_vn.pixel import OcrMode, build_ocr_engine_from_env
+from meddeid_vn.pixel import (
+    OcrDetection,
+    OcrEngine,
+    OcrEngineConfigError,
+    OcrMode,
+    build_ocr_engine_from_env,
+)
 
 DEFAULT_REDIS_URL = "redis://redis:6379/0"
+
+
+class _FailingOcrEngine:
+    """Propagates OCR initialization errors into Stage 3 fail-closed quarantine."""
+
+    def __init__(self, exc: Exception) -> None:
+        self._exc = exc
+
+    def detect(self, frame: object) -> list[OcrDetection]:
+        raise self._exc
 
 
 def _build_celery_app() -> Celery:
@@ -38,11 +54,11 @@ def execute_deid_job(
     quarantine_dir: str,
     profile_path: str = "profiles/vn_strict_v1.yaml",
     audit_log_path: str = "data/output/audit.jsonl",
-    ocr_mode: OcrMode = "rapidocr",
-    onnx_model_path: str | None = None,
+    ocr_mode: OcrMode | None = None,
     strict_full_image: bool = False,
     run_dciodvfy: bool = False,
     env: Mapping[str, str] | None = None,
+    onnx_model_path: str | None = None,
 ) -> dict[str, object]:
     """Execute one fail-closed DICOM de-identification job and return PHI-free JSON."""
     mapping = env if env is not None else os.environ
@@ -54,11 +70,15 @@ def execute_deid_job(
     except InvalidProjectKeyError:
         key = b""
 
-    engine, _ = build_ocr_engine_from_env(
-        mode=ocr_mode,
-        onnx_model_path=onnx_model_path,
-        env=mapping,
-    )
+    engine: OcrEngine
+    try:
+        engine, _ = build_ocr_engine_from_env(
+            mode=ocr_mode,
+            onnx_model_path=onnx_model_path,
+            env=mapping,
+        )
+    except OcrEngineConfigError as exc:
+        engine = _FailingOcrEngine(exc)
     sink = build_audit_sink_from_env(Path(audit_log_path), env=mapping)
 
     result = process_dicom_file(
@@ -82,10 +102,10 @@ def deidentify_file_task(
     quarantine_dir: str,
     profile_path: str = "profiles/vn_strict_v1.yaml",
     audit_log_path: str = "data/output/audit.jsonl",
-    ocr_mode: OcrMode = "rapidocr",
-    onnx_model_path: str | None = None,
+    ocr_mode: OcrMode | None = None,
     strict_full_image: bool = False,
     run_dciodvfy: bool = False,
+    onnx_model_path: str | None = None,
 ) -> dict[str, object]:
     """Celery task wrapper around execute_deid_job (JSON-only, PHI-free output)."""
     return execute_deid_job(
@@ -95,7 +115,7 @@ def deidentify_file_task(
         profile_path=profile_path,
         audit_log_path=audit_log_path,
         ocr_mode=ocr_mode,
-        onnx_model_path=onnx_model_path,
         strict_full_image=strict_full_image,
         run_dciodvfy=run_dciodvfy,
+        onnx_model_path=onnx_model_path,
     )

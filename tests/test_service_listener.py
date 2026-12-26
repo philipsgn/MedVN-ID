@@ -95,7 +95,12 @@ def test_api_deidentify_clean_download_and_ttl_eviction(
     monkeypatch.setenv("MEDDEID_K_PROJECT", TEST_KEY.decode("utf-8"))
     now = [100.0]
     client = TestClient(
-        create_app(profile_path=PROFILE_PATH, ttl_seconds=900, clock=lambda: now[0])
+        create_app(
+            profile_path=PROFILE_PATH,
+            ttl_seconds=900,
+            clock=lambda: now[0],
+            allow_noop_ocr=True,
+        )
     )
 
     payload = _to_dcm_bytes(_make_dicom("CR"))
@@ -131,7 +136,9 @@ def test_api_quarantine_list_and_manual_review(
     from api.app import create_app
 
     monkeypatch.setenv("MEDDEID_K_PROJECT", TEST_KEY.decode("utf-8"))
-    client = TestClient(create_app(profile_path=PROFILE_PATH, ttl_seconds=900))
+    client = TestClient(
+        create_app(profile_path=PROFILE_PATH, ttl_seconds=900, allow_noop_ocr=True)
+    )
 
     payload = _to_dcm_bytes(_make_dicom("CT"))
     resp = client.post(
@@ -237,6 +244,7 @@ def test_api_cors_synthetic_demo_previews_and_benchmark_risk(
             ttl_seconds=900,
             benchmark_json_path=bench_path,
             risk_json_path=risk_path,
+            allow_noop_ocr=True,
         )
     )
 
@@ -285,3 +293,89 @@ def test_api_hybrid_onnx_missing_model_fails_closed_to_quarantine(
     body = resp.json()
     assert body["status"] == "QUARANTINE"
     assert "PIXEL_DECODE_OR_OCR_ERROR" in body["reasons"]
+
+
+def test_api_blocks_noop_by_default_and_honors_env_ocr_mode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+
+    from api.app import create_app
+
+    monkeypatch.setenv("MEDDEID_K_PROJECT", TEST_KEY.decode("utf-8"))
+    monkeypatch.delenv("MEDDEID_ALLOW_NOOP_OCR", raising=False)
+    monkeypatch.delenv("MEDDEID_ONNX_MODEL_PATH", raising=False)
+    client = TestClient(create_app(profile_path=PROFILE_PATH, ttl_seconds=900))
+
+    assert client.post("/demo/synthetic?ocr_mode=noop").status_code == 400
+    assert (
+        client.post(
+            "/deidentify?ocr_mode=noop",
+            files={"file": ("synth.dcm", _to_dcm_bytes(_make_dicom("CR")), "application/dicom")},
+        ).status_code
+        == 400
+    )
+
+    # Env mode hybrid_onnx without model must be honored (not overridden by rapidocr default).
+    monkeypatch.setenv("MEDDEID_OCR_MODE", "hybrid_onnx")
+    assert client.get("/health").json()["ocr_engine_mode"] == "hybrid_onnx_misconfigured"
+    env_resp = client.post("/demo/synthetic")
+    assert env_resp.status_code == 200
+    assert env_resp.json()["status"] == "QUARANTINE"
+    assert "PIXEL_DECODE_OR_OCR_ERROR" in env_resp.json()["reasons"]
+
+
+def test_api_ocr_config_errors_use_distinct_case_ids_and_reject_free_text_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+
+    from api.app import create_app
+
+    monkeypatch.setenv("MEDDEID_K_PROJECT", TEST_KEY.decode("utf-8"))
+    monkeypatch.delenv("MEDDEID_ONNX_MODEL_PATH", raising=False)
+    client = TestClient(create_app(profile_path=PROFILE_PATH, ttl_seconds=900))
+
+    ds1 = _make_dicom("CR")
+    ds1.SOPInstanceUID = UID("1.2.826.0.1.3680043.8.498.81001")
+    ds2 = _make_dicom("CR")
+    ds2.SOPInstanceUID = UID("1.2.826.0.1.3680043.8.498.81002")
+
+    r1 = client.post(
+        "/deidentify?ocr_mode=hybrid_onnx",
+        files={"file": ("a.dcm", _to_dcm_bytes(ds1), "application/dicom")},
+    ).json()
+    r2 = client.post(
+        "/deidentify?ocr_mode=hybrid_onnx",
+        files={"file": ("b.dcm", _to_dcm_bytes(ds2), "application/dicom")},
+    ).json()
+    assert r1["hashed_case_id"] != r2["hashed_case_id"]
+    q_ids = {item["hashed_case_id"] for item in client.get("/quarantine").json()["items"]}
+    assert {r1["hashed_case_id"], r2["hashed_case_id"]}.issubset(q_ids)
+
+    bad_review = client.post(
+        f"/quarantine/{r1['hashed_case_id']}/review",
+        json={"decision": "reject", "reason_code": "Patient Nguyen Van A"},
+    )
+    assert bad_review.status_code == 422
+
+    # Empty SOPInstanceUID values must still produce distinct quarantine entries.
+    e1 = _make_dicom("CR")
+    e1.SOPInstanceUID = ""
+    e2 = _make_dicom("CR")
+    e2.SOPInstanceUID = ""
+    er1 = client.post(
+        "/deidentify?ocr_mode=hybrid_onnx",
+        files={"file": ("e1.dcm", _to_dcm_bytes(e1), "application/dicom")},
+    ).json()
+    er2 = client.post(
+        "/deidentify?ocr_mode=hybrid_onnx",
+        files={"file": ("e2.dcm", _to_dcm_bytes(e2), "application/dicom")},
+    ).json()
+    assert er1["hashed_case_id"] != er2["hashed_case_id"]
+    q_ids_after = {item["hashed_case_id"] for item in client.get("/quarantine").json()["items"]}
+    assert {er1["hashed_case_id"], er2["hashed_case_id"]}.issubset(q_ids_after)
