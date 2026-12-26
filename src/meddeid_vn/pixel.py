@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import importlib
+import math
 import os
 import re
 from collections.abc import Mapping
@@ -324,6 +325,9 @@ class HybridBurnInOcrEngine:
 OcrMode = Literal["rapidocr", "hybrid_onnx", "noop"]
 
 
+DEFAULT_ONNX_CONF_THRESHOLD = 0.75
+
+
 class OcrEngineConfigError(ValueError):
     """Raised when an OCR engine mode or ONNX artifact path is invalid."""
 
@@ -335,12 +339,18 @@ class NoOpOcrEngine:
         return []
 
 
+def _validate_conf_threshold(value: float) -> float:
+    if not math.isfinite(value) or not (0.0 < value <= 1.0):
+        raise OcrEngineConfigError("conf_threshold must lie in (0.0, 1.0]")
+    return value
+
+
 def build_ocr_engine(
     mode: OcrMode = "rapidocr",
     onnx_model_path: str | Path | None = None,
     *,
     scan_border_strips: bool = True,
-    conf_threshold: float = 0.25,
+    conf_threshold: float = DEFAULT_ONNX_CONF_THRESHOLD,
 ) -> OcrEngine:
     """Construct a Stage 3 OCR engine strategy from an explicit mode and artifact path."""
     if mode == "noop":
@@ -348,13 +358,14 @@ def build_ocr_engine(
     if mode == "rapidocr":
         return RapidOcrAdapter(scan_border_strips=scan_border_strips)
     if mode == "hybrid_onnx":
+        valid_conf = _validate_conf_threshold(conf_threshold)
         raw_path = str(onnx_model_path).strip() if onnx_model_path is not None else ""
         if not raw_path or not Path(raw_path).is_file():
             raise OcrEngineConfigError(
                 "hybrid_onnx mode requires an existing ONNX model file"
             )
         try:
-            detector = OnnxBurnInDetector(model_path=raw_path, conf_threshold=conf_threshold)
+            detector = OnnxBurnInDetector(model_path=raw_path, conf_threshold=valid_conf)
         except Exception as exc:
             raise OcrEngineConfigError("Failed to initialize ONNX burn-in detector") from exc
         return HybridBurnInOcrEngine(
@@ -370,7 +381,7 @@ def build_ocr_engine_from_env(
     *,
     env: Mapping[str, str] | None = None,
     scan_border_strips: bool = True,
-    conf_threshold: float = 0.25,
+    conf_threshold: float | None = None,
 ) -> tuple[OcrEngine, OcrMode]:
     """Resolve and build a Stage 3 OCR engine from explicit args or environment variables."""
     mapping = env if env is not None else os.environ
@@ -382,6 +393,20 @@ def build_ocr_engine_from_env(
         raw_path = str(onnx_model_path).strip() or None
     else:
         raw_path = mapping.get("MEDDEID_ONNX_MODEL_PATH", "").strip() or None
+
+    if conf_threshold is not None:
+        resolved_conf = _validate_conf_threshold(conf_threshold)
+    else:
+        raw_conf = mapping.get("MEDDEID_ONNX_CONF_THRESHOLD", "").strip()
+        if raw_conf:
+            try:
+                resolved_conf = _validate_conf_threshold(float(raw_conf))
+            except ValueError as exc:
+                raise OcrEngineConfigError(
+                    "MEDDEID_ONNX_CONF_THRESHOLD must be a float in (0.0, 1.0]"
+                ) from exc
+        else:
+            resolved_conf = DEFAULT_ONNX_CONF_THRESHOLD
 
     resolved_mode: OcrMode
     if raw_mode == "auto":
@@ -403,7 +428,7 @@ def build_ocr_engine_from_env(
         mode=resolved_mode,
         onnx_model_path=raw_path,
         scan_border_strips=scan_border_strips,
-        conf_threshold=conf_threshold,
+        conf_threshold=resolved_conf,
     )
     return engine, resolved_mode
 

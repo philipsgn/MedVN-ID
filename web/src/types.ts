@@ -119,6 +119,30 @@ export interface LiverUsRow {
   elapsed_seconds: number;
 }
 
+export interface Tcia2dE2eData {
+  dataset: string;
+  profile: string;
+  files_evaluated: number;
+  modalities: Record<string, number>;
+  clean_by_modality: Record<string, number>;
+  quarantined_by_modality: Record<string, number>;
+  clean_count: number;
+  clean_rate_ci_95: [number, number];
+  quarantined_count: number;
+  quarantine_rate_ci_95: [number, number];
+  quarantine_reasons: Record<string, number>;
+  private_tags_before_on_clean: number;
+  private_tags_removed_on_clean: number;
+  private_tag_removal_ci_95: [number, number];
+  structural_integrity_passed: number;
+  structural_integrity_ci_95: [number, number];
+  multi_image_patients_checked: number;
+  multi_image_patients_consistent: number;
+  elapsed_seconds_total: number;
+  cases_per_minute_cpu: number;
+  ocr_engine_mode: string;
+}
+
 export interface BenchmarkLatestResponse {
   executed: boolean;
   banner: string;
@@ -153,4 +177,5 @@ export interface BenchmarkLatestResponse {
     };
     liver_us_107_e2e: LiverUsRow[];
   } | null;
+  tcia_2d_e2e?: Tcia2dE2eData | null;
 }

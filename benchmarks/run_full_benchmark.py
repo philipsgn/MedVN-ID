@@ -458,6 +458,12 @@ def main() -> int:
         help="Optional ONNX detector path.",
     )
     parser.add_argument(
+        "--onnx-conf",
+        type=float,
+        default=0.75,
+        help="ONNX detector confidence threshold (default 0.75).",
+    )
+    parser.add_argument(
         "--out-suffix",
         type=str,
         default="",
@@ -468,7 +474,11 @@ def main() -> int:
     profile = load_profile("profiles/vn_strict_v1.yaml")
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     ocr_mode: OcrMode = "hybrid_onnx" if args.onnx_model is not None else "rapidocr"
-    engine = build_ocr_engine(mode=ocr_mode, onnx_model_path=args.onnx_model)
+    engine = build_ocr_engine(
+        mode=ocr_mode,
+        onnx_model_path=args.onnx_model,
+        conf_threshold=args.onnx_conf,
+    )
     suffix = f"_{args.out_suffix.strip()}" if args.out_suffix.strip() else ""
 
     sample, mod_counts = _collect_pseudo_phi_sample(PSEUDO_PHI_ROOT, n_3d=128)
@@ -476,7 +486,7 @@ def main() -> int:
     pixel_res = _run_pixel_benchmark(profile, engine=engine, spans_per_image=8, max_images=125)
 
     hw = f"{platform.processor()} ({os.cpu_count()} logical cores, {platform.system()})"
-    payload = {
+    payload: dict[str, Any] = {
         "profile": f"{profile.profile_id}@{profile.version}",
         "ocr_engine_mode": ocr_mode,
         "seed": DEFAULT_SEED,
@@ -489,6 +499,8 @@ def main() -> int:
         "pixel_1000_span": pixel_res,
         "rsna_ctp_executed": False,
     }
+    if ocr_mode == "hybrid_onnx":
+        payload["onnx_conf_threshold"] = args.onnx_conf
     (OUT_DIR / f"latest_report{suffix}.json").write_text(
         json.dumps(payload, indent=2),
         encoding="utf-8",

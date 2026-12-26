@@ -234,8 +234,10 @@ def test_api_cors_synthetic_demo_previews_and_benchmark_risk(
 
     bench_path = tmp_path / "latest_report.json"
     risk_path = tmp_path / "risk_verification.json"
+    tcia_path = tmp_path / "tcia_2d_e2e.json"
     bench_path.write_text(json.dumps({"seed": 42, "metadata": []}), encoding="utf-8")
     risk_path.write_text(json.dumps({"liver_us_107_e2e": []}), encoding="utf-8")
+    tcia_path.write_text(json.dumps({"files_evaluated": 72}), encoding="utf-8")
 
     monkeypatch.setenv("MEDDEID_K_PROJECT", TEST_KEY.decode("utf-8"))
     client = TestClient(
@@ -244,6 +246,7 @@ def test_api_cors_synthetic_demo_previews_and_benchmark_risk(
             ttl_seconds=900,
             benchmark_json_path=bench_path,
             risk_json_path=risk_path,
+            tcia_2d_json_path=tcia_path,
             allow_noop_ocr=True,
         )
     )
@@ -273,6 +276,7 @@ def test_api_cors_synthetic_demo_previews_and_benchmark_risk(
     bench_body = bench.json()
     assert bench_body["executed"] is True
     assert bench_body["risk_verification"] == {"liver_us_107_e2e": []}
+    assert bench_body["tcia_2d_e2e"] == {"files_evaluated": 72}
 
 
 def test_api_hybrid_onnx_missing_model_fails_closed_to_quarantine(

@@ -30,6 +30,7 @@ export function BenchmarkView({ benchmark }: BenchmarkViewProps) {
   const mont = report.pixel_1000_span;
   const nih = risk?.nih_1000_span;
   const pooled = risk?.combined_cxr_2000_spans;
+  const tcia = benchmark.tcia_2d_e2e;
 
   return (
     <div className="space-y-6">
@@ -238,6 +239,76 @@ export function BenchmarkView({ benchmark }: BenchmarkViewProps) {
               ))}
             </tbody>
           </table>
+        </section>
+      )}
+
+      {/* Part D */}
+      {tcia && (
+        <section className="fg-enter-d3 nw-card rounded-2xl p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-editorial text-2xl font-medium text-[#141C18]">
+              Real Multi-Vendor 2D E2E (Pseudo-PHI-DICOM-Data, n={tcia.files_evaluated})
+            </h2>
+            <span className="rounded-full bg-[#C89B3C]/15 border border-[#C89B3C]/40 px-3 py-1 text-[11px] font-mono-tech text-[#7C5A14]">
+              Reported separately from synthetic burn-in
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div className="rounded-xl bg-[#FAF7F2] border border-[#E2DACB] p-3.5 space-y-1">
+              <div className="text-[10px] uppercase tracking-wider text-[#4A5D54]">CLEAN Rate</div>
+              <div className="font-mono-tech text-base font-bold text-[#143D2B]">
+                {tcia.clean_count}/{tcia.files_evaluated} (
+                {((tcia.clean_count / Math.max(1, tcia.files_evaluated)) * 100).toFixed(1)}%)
+              </div>
+              <div className="font-mono-tech text-[11px] text-[#4A5D54]">
+                95% CI [{fmtPct(tcia.clean_rate_ci_95[0])}, {fmtPct(tcia.clean_rate_ci_95[1])}]
+              </div>
+            </div>
+            <div className="rounded-xl bg-[#FAF7F2] border border-[#E2DACB] p-3.5 space-y-1">
+              <div className="text-[10px] uppercase tracking-wider text-[#4A5D54]">Quarantine</div>
+              <div className="font-mono-tech text-base font-bold text-[#7C5A14]">
+                {tcia.quarantined_count}/{tcia.files_evaluated} (
+                {((tcia.quarantined_count / Math.max(1, tcia.files_evaluated)) * 100).toFixed(1)}%)
+              </div>
+              <div className="font-mono-tech text-[11px] text-[#4A5D54]">
+                95% CI [{fmtPct(tcia.quarantine_rate_ci_95[0])},{" "}
+                {fmtPct(tcia.quarantine_rate_ci_95[1])}]
+              </div>
+            </div>
+            <div className="rounded-xl bg-[#FAF7F2] border border-[#E2DACB] p-3.5 space-y-1">
+              <div className="text-[10px] uppercase tracking-wider text-[#4A5D54]">
+                Private Tags (CLEAN)
+              </div>
+              <div className="font-mono-tech text-base font-bold text-[#143D2B]">
+                {tcia.private_tags_removed_on_clean}/{tcia.private_tags_before_on_clean}
+              </div>
+              <div className="font-mono-tech text-[11px] text-[#4A5D54]">
+                95% CI [{fmtPct(tcia.private_tag_removal_ci_95[0])},{" "}
+                {fmtPct(tcia.private_tag_removal_ci_95[1])}]
+              </div>
+            </div>
+            <div className="rounded-xl bg-[#FAF7F2] border border-[#E2DACB] p-3.5 space-y-1">
+              <div className="text-[10px] uppercase tracking-wider text-[#4A5D54]">
+                Integrity &amp; Linkage
+              </div>
+              <div className="font-mono-tech text-base font-bold text-[#143D2B]">
+                {tcia.structural_integrity_passed}/{tcia.clean_count} intact
+              </div>
+              <div className="font-mono-tech text-[11px] text-[#4A5D54]">
+                95% CI [{fmtPct(tcia.structural_integrity_ci_95[0])},{" "}
+                {fmtPct(tcia.structural_integrity_ci_95[1])}] · HMAC{" "}
+                {tcia.multi_image_patients_consistent}/{tcia.multi_image_patients_checked}
+              </div>
+            </div>
+          </div>
+          <p className="text-[11px] font-mono-tech text-[#4A5D54]">
+            Modalities:{" "}
+            {Object.entries(tcia.modalities)
+              .map(([k, v]) => `${k}=${v} (clean ${tcia.clean_by_modality[k] ?? 0})`)
+              .join(" · ")}{" "}
+            · Throughput: {tcia.cases_per_minute_cpu.toFixed(2)} cases/min CPU (
+            {tcia.elapsed_seconds_total.toFixed(1)}s)
+          </p>
         </section>
       )}
     </div>

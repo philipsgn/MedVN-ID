@@ -230,6 +230,37 @@ def test_build_ocr_engine_factory_modes_and_fail_closed(
     assert isinstance(auto_present, HybridBurnInOcrEngine)
     assert mode_present == "hybrid_onnx"
 
+    from meddeid_vn.pixel import DEFAULT_ONNX_CONF_THRESHOLD
+
+    assert DEFAULT_ONNX_CONF_THRESHOLD == 0.75
+    seen_confs: list[float] = []
+
+    class _ConfStubDetector:
+        def __init__(self, model_path: str | Path, conf_threshold: float = 0.75) -> None:
+            seen_confs.append(conf_threshold)
+
+        def detect(self, frame: NDArray[Any]) -> list[OcrDetection]:
+            return []
+
+    monkeypatch.setattr("meddeid_vn.pixel.OnnxBurnInDetector", _ConfStubDetector)
+    build_ocr_engine_from_env(
+        env={
+            "MEDDEID_OCR_MODE": "hybrid_onnx",
+            "MEDDEID_ONNX_MODEL_PATH": str(dummy_onnx),
+            "MEDDEID_ONNX_CONF_THRESHOLD": "0.65",
+        }
+    )
+    assert seen_confs == [0.65]
+    for bad_conf in ("abc", "0.0", "1.5"):
+        with pytest.raises(OcrEngineConfigError):
+            build_ocr_engine_from_env(
+                env={
+                    "MEDDEID_OCR_MODE": "hybrid_onnx",
+                    "MEDDEID_ONNX_MODEL_PATH": str(dummy_onnx),
+                    "MEDDEID_ONNX_CONF_THRESHOLD": bad_conf,
+                }
+            )
+
 
 def test_build_ocr_engine_corrupt_onnx_wraps_config_error(tmp_path: Path) -> None:
     corrupt = tmp_path / "corrupt.onnx"

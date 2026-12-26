@@ -318,6 +318,12 @@ def main() -> int:
         help="Optional ONNX detector path.",
     )
     parser.add_argument(
+        "--onnx-conf",
+        type=float,
+        default=0.75,
+        help="ONNX detector confidence threshold (default 0.75).",
+    )
+    parser.add_argument(
         "--out-suffix",
         type=str,
         default="",
@@ -327,7 +333,11 @@ def main() -> int:
 
     profile = load_profile("profiles/vn_strict_v1.yaml")
     ocr_mode: OcrMode = "hybrid_onnx" if args.onnx_model is not None else "rapidocr"
-    engine = build_ocr_engine(mode=ocr_mode, onnx_model_path=args.onnx_model)
+    engine = build_ocr_engine(
+        mode=ocr_mode,
+        onnx_model_path=args.onnx_model,
+        conf_threshold=args.onnx_conf,
+    )
     suffix = f"_{args.out_suffix.strip()}" if args.out_suffix.strip() else ""
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -422,7 +432,7 @@ def main() -> int:
         )
 
     hw = f"{platform.processor()} ({os.cpu_count()} logical cores, {platform.system()})"
-    payload = {
+    payload: dict[str, Any] = {
         "profile": f"{profile.profile_id}@{profile.version}",
         "ocr_engine_mode": ocr_mode,
         "redaction_padding_px": profile.quarantine.redaction_padding_px,
@@ -431,6 +441,8 @@ def main() -> int:
         "combined_cxr_2000_spans": combined,
         "liver_us_107_e2e": us_rows,
     }
+    if ocr_mode == "hybrid_onnx":
+        payload["onnx_conf_threshold"] = args.onnx_conf
     out_path = OUT_DIR / f"risk_verification{suffix}.json"
     out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 

@@ -40,6 +40,7 @@ DEFAULT_TTL_SECONDS = 900
 DEFAULT_PROFILE_PATH = Path("profiles/vn_strict_v1.yaml")
 DEFAULT_BENCHMARK_JSON = Path("data/output/benchmarks/latest_report.json")
 DEFAULT_RISK_JSON = Path("data/output/benchmarks/risk_verification.json")
+DEFAULT_TCIA_2D_JSON = Path("data/output/benchmarks/tcia_2d_e2e.json")
 DEFAULT_CORS_ORIGINS = (
     "http://localhost:5173",
     "http://127.0.0.1:5173",
@@ -310,6 +311,7 @@ def create_app(
     clock: Callable[[], float] = time.monotonic,
     benchmark_json_path: Path | str = DEFAULT_BENCHMARK_JSON,
     risk_json_path: Path | str = DEFAULT_RISK_JSON,
+    tcia_2d_json_path: Path | str = DEFAULT_TCIA_2D_JSON,
     allow_noop_ocr: bool = False,
 ) -> FastAPI:
     app = FastAPI(
@@ -329,6 +331,7 @@ def create_app(
     profile_version = f"{profile.profile_id}@{profile.version}"
     bench_path = Path(benchmark_json_path)
     risk_path = Path(risk_json_path)
+    tcia_2d_path = Path(tcia_2d_json_path)
 
     noop_allowed = allow_noop_ocr or (
         os.environ.get("MEDDEID_ALLOW_NOOP_OCR", "").strip().lower() in {"1", "true", "yes"}
@@ -592,10 +595,14 @@ def create_app(
         risk: dict[str, Any] | None = None
         if risk_path.exists():
             risk = json.loads(risk_path.read_text(encoding="utf-8"))
+        tcia_2d: dict[str, Any] | None = None
+        if tcia_2d_path.exists():
+            tcia_2d = json.loads(tcia_2d_path.read_text(encoding="utf-8"))
         return {
             "executed": True,
             "report": report,
             "risk_verification": risk,
+            "tcia_2d_e2e": tcia_2d,
             "banner": DISCLAIMER_BANNER,
         }
 

@@ -167,18 +167,30 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Optional ONNX detector path.",
     )
+    parser.add_argument(
+        "--onnx-conf",
+        type=float,
+        default=0.75,
+        help="ONNX detector confidence threshold (default 0.75).",
+    )
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     args = parser.parse_args(argv)
 
     profile = load_profile(args.profile)
     ocr_mode: OcrMode = "hybrid_onnx" if args.onnx_model is not None else "rapidocr"
-    engine = build_ocr_engine(mode=ocr_mode, onnx_model_path=args.onnx_model)
+    engine = build_ocr_engine(
+        mode=ocr_mode,
+        onnx_model_path=args.onnx_model,
+        conf_threshold=args.onnx_conf,
+    )
     paths = collect_tcia_2d_paths(args.root)
     if not paths:
         raise RuntimeError(f"No allowed 2D DICOM files found under {args.root}")
 
     report = evaluate_tcia_2d_files(paths, profile, engine, BENCHMARK_KEY)
     report["ocr_engine_mode"] = ocr_mode
+    if ocr_mode == "hybrid_onnx":
+        report["onnx_conf_threshold"] = args.onnx_conf
     report["hardware"] = (
         f"{platform.processor()} ({os.cpu_count()} logical cores, {platform.system()})"
     )

@@ -6,6 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **ONNX conf threshold & TCIA 2D UI:** Added `DEFAULT_ONNX_CONF_THRESHOLD = 0.75` (`MEDDEID_ONNX_CONF_THRESHOLD` / `--onnx-conf`) matching profile floor per `[:13]` tuning sweep, and exposed `tcia_2d_e2e` on `/benchmark/latest` + Part D in `BenchmarkView.tsx`.
 - **Secondary Real TCIA 2D E2E Eval:** Added `benchmarks/eval_tcia_2d_e2e.py` + `tests/test_tcia_2d_e2e.py` (`69/69` `pytest`); measured all 72 `CR`/`DX`/`MG` files in `Pseudo-PHI-DICOM-Data`: `66/72` `CLEAN` (`[82.74%, 96.88%]`), `6/72` `QUARANTINE` (`[3.12%, 17.26%]`), `239/239` private tags removed (`[98.47%, 100.00%]`), `66/66` TS/Photometric intact, `2/2` multi-image HMAC linkage consistent (`7.18` cases/min CPU).
 - **Phase 3 Docker E2E readiness:** Added healthchecks (`postgres`, `redis`, `api`), health-gated `depends_on`, and read-only `./models:/app/models:ro` mount (`MEDDEID_OCR_MODE=auto`) in `docker-compose.yml` (`docker compose config --quiet` passed), plus `scripts/smoke_e2e_docker.py` and `tests/test_smoke_e2e.py` (`68/68` `pytest`).
 - **Phase 1 OCR Factory & Kaggle T4 notebook:** `OcrMode`, `OcrEngineConfigError`, `NoOpOcrEngine`, `build_ocr_engine`, `build_ocr_engine_from_env` (`pixel.py`); wired across CLI, worker, API (`/health` `ocr_engine_mode`), benchmarks (`--onnx-model`, `--out-suffix`), and `ml/kaggle_burnin_t4.ipynb`.
