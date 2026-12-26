@@ -6,6 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Phase 3 Docker E2E readiness:** Added healthchecks (`postgres`, `redis`, `api`), health-gated `depends_on`, and read-only `./models:/app/models:ro` mount (`MEDDEID_OCR_MODE=auto`) in `docker-compose.yml` (`docker compose config --quiet` passed), plus `scripts/smoke_e2e_docker.py` and `tests/test_smoke_e2e.py` (`68/68` `pytest`).
 - **Phase 1 OCR Factory & Kaggle T4 notebook:** `OcrMode`, `OcrEngineConfigError`, `NoOpOcrEngine`, `build_ocr_engine`, `build_ocr_engine_from_env` (`pixel.py`); wired across CLI, worker, API (`/health` `ocr_engine_mode`), benchmarks (`--onnx-model`, `--out-suffix`), and `ml/kaggle_burnin_t4.ipynb`.
 - **Cluster bootstrap 95% CI:** Added `cluster_bootstrap_ci` / `format_cluster_ci_pct` (`benchmarks/metrics.py`), wired into runners, documented in `docs/BENCHMARK_PROTOCOL.md`.
 - **Governance & AI agents:** `AGENTS.md`, `CLAUDE.md`, `.agents/rules/`, `.agents/workflows/`, `.agents/skills/`, `.gitignore`.

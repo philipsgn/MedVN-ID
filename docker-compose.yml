@@ -8,12 +8,25 @@ services:
     environment:
       MEDDEID_REDIS_URL: redis://redis:6379/0
       MEDDEID_DATABASE_URL: postgresql://${POSTGRES_USER:-meddeid}:${POSTGRES_PASSWORD:-change-me-local-only}@postgres:5432/meddeid
+      MEDDEID_OCR_MODE: ${MEDDEID_OCR_MODE:-auto}
+      MEDDEID_ONNX_MODEL_PATH: ${MEDDEID_ONNX_MODEL_PATH:-/app/models/meddeid_burnin_vn_v1.onnx}
+    volumes:
+      - ./models:/app/models:ro
     ports:
       - "8000:8000"
+    healthcheck:
+      test: ["CMD", "uv", "run", "--no-sync", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
     depends_on:
-      - postgres
-      - redis
-      - minio
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_started
 
   worker:
     build: .
@@ -24,17 +37,25 @@ services:
     environment:
       MEDDEID_REDIS_URL: redis://redis:6379/0
       MEDDEID_DATABASE_URL: postgresql://${POSTGRES_USER:-meddeid}:${POSTGRES_PASSWORD:-change-me-local-only}@postgres:5432/meddeid
+      MEDDEID_OCR_MODE: ${MEDDEID_OCR_MODE:-auto}
+      MEDDEID_ONNX_MODEL_PATH: ${MEDDEID_ONNX_MODEL_PATH:-/app/models/meddeid_burnin_vn_v1.onnx}
+    volumes:
+      - ./models:/app/models:ro
     depends_on:
-      - postgres
-      - redis
-      - minio
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_started
 
   web:
     build: ./web
     ports:
       - "5173:80"
     depends_on:
-      - api
+      api:
+        condition: service_healthy
 
   postgres:
     image: postgres:16-alpine
@@ -42,11 +63,21 @@ services:
       POSTGRES_DB: meddeid
       POSTGRES_USER: ${POSTGRES_USER:-meddeid}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local-only}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-meddeid} -d meddeid"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
     ports:
       - "5432:5432"
 
   redis:
     image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
     ports:
       - "6379:6379"
 
