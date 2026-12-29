@@ -6,6 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Kaggle T4 v2 `v4 Hybrid ONNX` benchmark (`ADR-008`):** Trained disjoint-train `YOLOv8n-ONNX` (`40` ep, `12.25 MB`, `conf=0.75` tuned on `[:13]`); pooled CXR `2/2,000` (CP `[0.01%, 0.36%]`, cluster `[0.00%, 0.25%]`), Mont `0/1,000` (`[0.00%, 0.37%]`, `0/51` lung), NIH `2/1,000`; `LiverUS-107` `3/3` `QUARANTINE` (`v3` for `US`).
 - **ONNX conf threshold & TCIA 2D UI:** Added `DEFAULT_ONNX_CONF_THRESHOLD = 0.75` (`MEDDEID_ONNX_CONF_THRESHOLD` / `--onnx-conf`) matching profile floor per `[:13]` tuning sweep, and exposed `tcia_2d_e2e` on `/benchmark/latest` + Part D in `BenchmarkView.tsx`.
 - **Secondary Real TCIA 2D E2E Eval:** Added `benchmarks/eval_tcia_2d_e2e.py` + `tests/test_tcia_2d_e2e.py` (`69/69` `pytest`); measured all 72 `CR`/`DX`/`MG` files in `Pseudo-PHI-DICOM-Data`: `66/72` `CLEAN` (`[82.74%, 96.88%]`), `6/72` `QUARANTINE` (`[3.12%, 17.26%]`), `239/239` private tags removed (`[98.47%, 100.00%]`), `66/66` TS/Photometric intact, `2/2` multi-image HMAC linkage consistent (`7.18` cases/min CPU).
 - **Phase 3 Docker E2E readiness:** Added healthchecks (`postgres`, `redis`, `api`), health-gated `depends_on`, and read-only `./models:/app/models:ro` mount (`MEDDEID_OCR_MODE=auto`) in `docker-compose.yml` (`docker compose config --quiet` passed), plus `scripts/smoke_e2e_docker.py` and `tests/test_smoke_e2e.py` (`68/68` `pytest`).
@@ -43,7 +44,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Deterministic non-overlapping 2×N slots (`synthetic_burnin.py`); `pythonpath = ["."]` & `numpy>=1.26` (`pyproject.toml`).
 
 ### Fixed
-- **`BUG-003` (`codex-verify`):** Enforced `0 <= max_tuning_cxrs <= 13` and disjoint train sizes/contrasts (`ml/dataset_builder.py`), strict cluster-pair counts/sums (`benchmarks/verify_risk_profile.py`), corrupt-ONNX `/health` + compose mode gate (`api/app.py`, `docker-compose.yml`), and `_require()` + `dcmread` deep checks (`scripts/smoke_e2e_docker.py`).
-- **`BUG-001` / `BUG-002` (`codex-verify`):** Blocked public `ocr_mode=noop` (`HTTP 400`), wrapped corrupt ONNX init & rejected malformed ONNX tensors (fail-closed), defaulted `ocr_mode=None` (honor `MEDDEID_OCR_MODE`), routed worker OCR config errors via `_FailingOcrEngine` with audit, gave API config failures unique case IDs + audit rows, locked `ReviewRequest.reason_code` & `QuarantineView.tsx` to an allowlist, restored Celery positional arg order, and guarded v3/v4 pooling + CI formatting (`67/67` `pytest`).
+- **`BUG-004` (`codex-verify` v4):** Disjoint tuning `bg/fg`/grid (`eval` unchanged), `OnnxBurnInDetector` default `0.75`, `onnx_model_sha256` + conf pooling gate (`_pool_cxr_reports`), `/health` `MEDDEID_ONNX_CONF_THRESHOLD` & corrupt-`auto` parity, `>= 85%` proxy disclosure, exact CIs, and claim wording (`71/71` `pytest`).
+- **`BUG-003` (`codex-verify`):** `max_tuning_cxrs` cap (`[0, 13]`), disjoint train sizes/contrasts, strict cluster sums, corrupt-ONNX `/health` + compose gate, and `_require()`/`dcmread` smoke checks.
+- **`BUG-001`/`BUG-002` (`codex-verify`):** Blocked public `noop` (`400`), wrapped corrupt ONNX init & rejected bad tensors, defaulted `ocr_mode=None`, audited worker/API OCR config errors with unique IDs, allowlisted `reason_code`, restored Celery args, and guarded v3/v4 pooling + CI formatting.
 - Updated `.agents/skills/codex-verify/SKILL.md` for `codex-cli 0.174.0` (`--uncommitted` / PowerShell stdin).
 - Wrapped `deid` baseline inputs via in-memory `dcmwrite`/`dcmread` (`FileDataset`) to satisfy `deid==0.4.13` hashing requirement.

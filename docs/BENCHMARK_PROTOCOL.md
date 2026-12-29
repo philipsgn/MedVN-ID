@@ -40,7 +40,7 @@ Every proportion MUST include **Clopper-Pearson 95% confidence interval**, sampl
 | Metric | Unit of Analysis | Definition / Notes |
 | --- | --- | --- |
 | Tag-level PHI recall | Per PHI tag | Fraction of identifying tags dropped or properly pseudonymized |
-| Pixel-level PHI recall | Per PHI span | Fraction of burned-in PHI text spans fully redacted |
+| Pixel-level PHI recall | Per PHI span | Fraction of burned-in PHI boxes meeting the `>= 85%` redaction-coverage proxy (`compute_box_recall`, `min_coverage=0.85`); not a guarantee of 100%-pixel character removal |
 | Leak rate & 95% upper bound | Per PHI span / per image | E.g., `0/1,000` yields 95% upper bound ≈ `0.3%` (never report as "0% leak") |
 | Anatomical False Redaction Rate | Pixel area vs lung mask | Fraction of redaction boxes overlapping anatomical lung region |
 | Quarantine rate | Per study / image | Operational cost of fail-closed design |

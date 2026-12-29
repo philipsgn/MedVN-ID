@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import json
 import os
 import platform
@@ -270,8 +271,8 @@ def _trace_eval_span_texts(
         tw, th = int(bbox[2] - bbox[0]), int(bbox[3] - bbox[1])
         avail_w = max(20, slot_x1 - slot_x0 - 6)
         avail_h = max(16, slot_y1 - slot_y0 - 4)
-        while (tw > avail_w or th > avail_h) and chosen_size > 11:
-            chosen_size -= 1
+        while (tw > avail_w or th > avail_h) and chosen_size - 2 >= 11:
+            chosen_size -= 2
             font = _pick_font(chosen_size)
             bbox = draw.textbbox((0, 0), text, font=font)
             tw, th = int(bbox[2] - bbox[0]), int(bbox[3] - bbox[1])
@@ -449,6 +450,14 @@ def _run_pixel_benchmark(
     }
 
 
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run full MedDeID-VN real + 1,000-span benchmark.")
     parser.add_argument(
@@ -474,11 +483,22 @@ def main() -> int:
     profile = load_profile("profiles/vn_strict_v1.yaml")
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     ocr_mode: OcrMode = "hybrid_onnx" if args.onnx_model is not None else "rapidocr"
+    onnx_sha256 = (
+        _sha256_file(args.onnx_model)
+        if ocr_mode == "hybrid_onnx" and args.onnx_model is not None
+        else None
+    )
     engine = build_ocr_engine(
         mode=ocr_mode,
         onnx_model_path=args.onnx_model,
         conf_threshold=args.onnx_conf,
     )
+    if (
+        onnx_sha256 is not None
+        and args.onnx_model is not None
+        and _sha256_file(args.onnx_model) != onnx_sha256
+    ):
+        raise RuntimeError("ONNX model file changed during initialization")
     suffix = f"_{args.out_suffix.strip()}" if args.out_suffix.strip() else ""
 
     sample, mod_counts = _collect_pseudo_phi_sample(PSEUDO_PHI_ROOT, n_3d=128)
@@ -499,8 +519,9 @@ def main() -> int:
         "pixel_1000_span": pixel_res,
         "rsna_ctp_executed": False,
     }
-    if ocr_mode == "hybrid_onnx":
+    if ocr_mode == "hybrid_onnx" and onnx_sha256 is not None:
         payload["onnx_conf_threshold"] = args.onnx_conf
+        payload["onnx_model_sha256"] = onnx_sha256
     (OUT_DIR / f"latest_report{suffix}.json").write_text(
         json.dumps(payload, indent=2),
         encoding="utf-8",

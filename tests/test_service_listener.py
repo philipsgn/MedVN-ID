@@ -333,6 +333,21 @@ def test_api_blocks_noop_by_default_and_honors_env_ocr_mode(
     monkeypatch.setenv("MEDDEID_ONNX_MODEL_PATH", str(corrupt_onnx))
     assert client.get("/health").json()["ocr_engine_mode"] == "hybrid_onnx_misconfigured"
 
+    # auto mode with corrupt existing ONNX must fail health readiness too.
+    monkeypatch.setenv("MEDDEID_OCR_MODE", "auto")
+    assert client.get("/health").json()["ocr_engine_mode"] == "hybrid_onnx_misconfigured"
+
+    # Invalid MEDDEID_ONNX_CONF_THRESHOLD must report misconfigured across all valid modes.
+    monkeypatch.delenv("MEDDEID_ONNX_MODEL_PATH", raising=False)
+    for bad_conf in ("invalid", "1.5"):
+        monkeypatch.setenv("MEDDEID_ONNX_CONF_THRESHOLD", bad_conf)
+        for mode in ("rapidocr", "auto", "hybrid_onnx"):
+            monkeypatch.setenv("MEDDEID_OCR_MODE", mode)
+            assert client.get("/health").json()["ocr_engine_mode"] == "hybrid_onnx_misconfigured"
+    monkeypatch.delenv("MEDDEID_ONNX_CONF_THRESHOLD", raising=False)
+    monkeypatch.setenv("MEDDEID_OCR_MODE", "hybrid_onnx")
+    monkeypatch.setenv("MEDDEID_ONNX_MODEL_PATH", str(corrupt_onnx))
+
     env_resp = client.post("/demo/synthetic")
     assert env_resp.status_code == 200
     assert env_resp.json()["status"] == "QUARANTINE"

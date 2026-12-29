@@ -20,12 +20,17 @@ from benchmarks.metrics import (
     format_cluster_ci_pct,
 )
 from benchmarks.synthetic_burnin import (
+    EVAL_BG_INTENSITY,
+    EVAL_FG_INTENSITY_RANGE,
     EVAL_FONT_NAMES,
     EVAL_PHI_VALUES,
+    TUNING_BG_INTENSITY,
+    TUNING_FG_INTENSITY_RANGE,
     TUNING_FONT_NAMES,
     TUNING_PHI_VALUES,
     generate_burnin_dicom,
 )
+from benchmarks.verify_risk_profile import _pool_cxr_reports
 from meddeid_vn.config import load_profile
 from meddeid_vn.pixel import BoundingBox
 
@@ -153,6 +158,8 @@ def test_box_recall_coverage_threshold() -> None:
 def test_synthetic_burnin_disjoint_tuning_vs_eval_splits() -> None:
     assert set(TUNING_FONT_NAMES).isdisjoint(set(EVAL_FONT_NAMES))
     assert set(TUNING_PHI_VALUES).isdisjoint(set(EVAL_PHI_VALUES))
+    assert TUNING_BG_INTENSITY != EVAL_BG_INTENSITY
+    assert TUNING_FG_INTENSITY_RANGE[1] < EVAL_FG_INTENSITY_RANGE[0]
 
     base = np.full((512, 512), 140, dtype=np.uint8)
     ds_tune, boxes_tune = generate_burnin_dicom(base, split="tuning", seed=42, spans_per_image=4)
@@ -160,11 +167,144 @@ def test_synthetic_burnin_disjoint_tuning_vs_eval_splits() -> None:
 
     assert len(boxes_tune) == 4
     assert len(boxes_eval) == 4
-    assert ds_tune.pixel_array.shape == (512, 512)
-    assert ds_eval.pixel_array.shape == (512, 512)
+    arr_tune = ds_tune.pixel_array
+    arr_eval = ds_eval.pixel_array
+    assert arr_tune.shape == (512, 512)
+    assert arr_eval.shape == (512, 512)
     for box in [*boxes_tune, *boxes_eval]:
         assert 0 <= box.x0 < box.x1 <= 512
         assert 0 <= box.y0 < box.y1 <= 512
+
+    tune_coords = {(b.x0, b.y0, b.x1, b.y1) for b in boxes_tune}
+    eval_coords = {(b.x0, b.y0, b.x1, b.y1) for b in boxes_eval}
+    assert tune_coords.isdisjoint(eval_coords)
+    # Corner pixel inside each rendered box carries the split-specific background intensity.
+    for box in boxes_tune:
+        patch = arr_tune[box.y0 : box.y1, box.x0 : box.x1]
+        assert int(patch[0, 0]) == TUNING_BG_INTENSITY
+        assert int(patch.max()) <= TUNING_FG_INTENSITY_RANGE[1]
+    for box in boxes_eval:
+        patch = arr_eval[box.y0 : box.y1, box.x0 : box.x1]
+        assert int(patch[0, 0]) == EVAL_BG_INTENSITY
+        assert int(patch.max()) >= EVAL_FG_INTENSITY_RANGE[0]
+
+
+def test_verify_risk_profile_pooling_guards_onnx_conf_and_sha256() -> None:
+    latest = {
+        "ocr_engine_mode": "hybrid_onnx",
+        "onnx_conf_threshold": 0.75,
+        "onnx_model_sha256": "abc123",
+        "pixel_1000_span": {
+            "images_evaluated": 2,
+            "total_synthetic_spans": 4,
+            "full_passed_images": 1,
+            "full_quarantined_images": 1,
+            "emitted_spans": 2,
+            "emitted_redacted": 2,
+            "emitted_leaked": 0,
+            "sys_clusters": [[0, 2], [0, 2]],
+            "emitted_clusters": [[0, 2]],
+        },
+    }
+    nih_res = {
+        "images_evaluated": 2,
+        "total_synthetic_spans": 4,
+        "full_passed_images": 1,
+        "full_quarantined_images": 1,
+        "emitted_spans": 2,
+        "emitted_redacted": 1,
+        "emitted_leaked": 1,
+        "sys_clusters": [[1, 2], [0, 2]],
+        "emitted_clusters": [[1, 2]],
+    }
+
+    pooled, reason = _pool_cxr_reports(
+        latest,
+        nih_res,
+        ocr_mode="hybrid_onnx",
+        onnx_conf_threshold=0.75,
+        onnx_model_sha256="abc123",
+    )
+    assert reason is None
+    assert pooled is not None
+    assert pooled["total_synthetic_spans"] == 8
+    assert pooled["emitted_leaked"] == 1
+    assert pooled["onnx_conf_threshold"] == 0.75
+    assert pooled["onnx_model_sha256"] == "abc123"
+    assert len(pooled["system_emitted_leak_cluster_ci_95"]) == 2
+
+    bad_conf, conf_reason = _pool_cxr_reports(
+        latest,
+        nih_res,
+        ocr_mode="hybrid_onnx",
+        onnx_conf_threshold=0.65,
+        onnx_model_sha256="abc123",
+    )
+    assert bad_conf is None
+    assert conf_reason is not None and "onnx_conf_threshold" in conf_reason
+
+    bad_sha, sha_reason = _pool_cxr_reports(
+        latest,
+        nih_res,
+        ocr_mode="hybrid_onnx",
+        onnx_conf_threshold=0.75,
+        onnx_model_sha256="different",
+    )
+    assert bad_sha is None
+    assert sha_reason is not None and "onnx_model_sha256" in sha_reason
+
+    missing_sha_latest = {k: v for k, v in latest.items() if k != "onnx_model_sha256"}
+    miss_sha, miss_reason = _pool_cxr_reports(
+        missing_sha_latest,
+        nih_res,
+        ocr_mode="hybrid_onnx",
+        onnx_conf_threshold=0.75,
+        onnx_model_sha256="abc123",
+    )
+    assert miss_sha is None
+    assert miss_reason is not None and "onnx_model_sha256" in miss_reason
+
+    bad_mode, mode_reason = _pool_cxr_reports(latest, nih_res, ocr_mode="rapidocr")
+    assert bad_mode is None
+    assert mode_reason is not None and "ocr_engine_mode" in mode_reason
+
+
+def test_synthetic_burnin_rendered_sizes_and_origins_disjoint_across_seeds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from PIL import ImageDraw
+
+    orig_text = ImageDraw.ImageDraw.text
+    seen_sizes: set[int] = set()
+
+    def _spy_text(self: ImageDraw.ImageDraw, *args: object, **kwargs: object) -> object:
+        font = kwargs.get("font")
+        size = getattr(font, "size", None)
+        if isinstance(size, int):
+            seen_sizes.add(size)
+        return orig_text(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(ImageDraw.ImageDraw, "text", _spy_text)
+    base = np.zeros((800, 800), dtype=np.uint8)
+
+    seen_sizes.clear()
+    tuning_origins: set[tuple[int, int]] = set()
+    for seed in range(42, 55):
+        _, boxes = generate_burnin_dicom(base, split="tuning", seed=seed, spans_per_image=8)
+        tuning_origins.update((b.x0, b.y0) for b in boxes)
+    tuning_sizes = set(seen_sizes)
+
+    seen_sizes.clear()
+    eval_origins: set[tuple[int, int]] = set()
+    for seed in range(42, 167):
+        _, boxes = generate_burnin_dicom(base, split="eval", seed=seed, spans_per_image=8)
+        eval_origins.update((b.x0, b.y0) for b in boxes)
+    eval_sizes = set(seen_sizes)
+
+    assert tuning_sizes and all(s % 2 == 0 for s in tuning_sizes)
+    assert eval_sizes and all(s % 2 == 1 for s in eval_sizes)
+    assert tuning_sizes.isdisjoint(eval_sizes)
+    assert tuning_origins.isdisjoint(eval_origins)
 
 
 def test_metadata_baselines_run_real_tools_and_measure_phi_recall() -> None:

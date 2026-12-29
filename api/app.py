@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import os
 import time
 import uuid
@@ -29,6 +30,7 @@ from meddeid_vn.crypto import (
 )
 from meddeid_vn.models import AuditRecord, PipelineResult, PipelineStatus, QuarantineReason
 from meddeid_vn.pixel import (
+    DEFAULT_ONNX_CONF_THRESHOLD,
     OcrEngineConfigError,
     OcrMode,
     build_ocr_engine,
@@ -337,9 +339,18 @@ def create_app(
         os.environ.get("MEDDEID_ALLOW_NOOP_OCR", "").strip().lower() in {"1", "true", "yes"}
     )
 
-    onnx_check_cache: dict[tuple[str, int], bool] = {}
+    onnx_check_cache: dict[tuple[str, int, float], bool] = {}
 
-    def _is_onnx_ready(raw_onnx: str) -> bool:
+    def _parse_env_onnx_conf(raw_conf: str) -> float | None:
+        if not raw_conf:
+            return DEFAULT_ONNX_CONF_THRESHOLD
+        try:
+            val = float(raw_conf)
+        except ValueError:
+            return None
+        return val if math.isfinite(val) and 0.0 < val <= 1.0 else None
+
+    def _is_onnx_ready(raw_onnx: str, conf_threshold: float) -> bool:
         if not raw_onnx:
             return False
         path = Path(raw_onnx)
@@ -349,12 +360,12 @@ def create_app(
             mtime_ns = path.stat().st_mtime_ns
         except OSError:
             return False
-        cache_key = (raw_onnx, mtime_ns)
+        cache_key = (raw_onnx, mtime_ns, conf_threshold)
         cached = onnx_check_cache.get(cache_key)
         if cached is not None:
             return cached
         try:
-            build_ocr_engine("hybrid_onnx", path)
+            build_ocr_engine("hybrid_onnx", path, conf_threshold=conf_threshold)
             ok = True
         except OcrEngineConfigError:
             ok = False
@@ -363,17 +374,30 @@ def create_app(
 
     def _default_ocr_mode() -> str:
         raw_mode = os.environ.get("MEDDEID_OCR_MODE", "rapidocr").strip().lower() or "rapidocr"
-        raw_onnx = os.environ.get("MEDDEID_ONNX_MODEL_PATH", "").strip()
-        onnx_ready = _is_onnx_ready(raw_onnx) if raw_mode in {"hybrid_onnx", "auto"} else False
-        if raw_mode == "hybrid_onnx":
-            return "hybrid_onnx" if onnx_ready else "hybrid_onnx_misconfigured"
-        if raw_mode == "auto":
-            return "hybrid_onnx" if onnx_ready else "rapidocr"
+        if raw_mode not in {"rapidocr", "hybrid_onnx", "auto", "noop"}:
+            return "invalid_ocr_mode"
+        raw_conf = os.environ.get("MEDDEID_ONNX_CONF_THRESHOLD", "").strip()
+        parsed_conf = _parse_env_onnx_conf(raw_conf)
+        if parsed_conf is None:
+            return "hybrid_onnx_misconfigured"
         if raw_mode == "noop":
             return "noop" if noop_allowed else "noop_disabled"
         if raw_mode == "rapidocr":
             return "rapidocr"
-        return "invalid_ocr_mode"
+        raw_onnx = os.environ.get("MEDDEID_ONNX_MODEL_PATH", "").strip()
+        if raw_mode == "hybrid_onnx":
+            return (
+                "hybrid_onnx"
+                if _is_onnx_ready(raw_onnx, parsed_conf)
+                else "hybrid_onnx_misconfigured"
+            )
+        if raw_onnx and Path(raw_onnx).is_file():
+            return (
+                "hybrid_onnx"
+                if _is_onnx_ready(raw_onnx, parsed_conf)
+                else "hybrid_onnx_misconfigured"
+            )
+        return "rapidocr"
 
     def _process_dataset(
         ds: Dataset,

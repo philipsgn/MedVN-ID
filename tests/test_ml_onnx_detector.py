@@ -233,6 +233,11 @@ def test_build_ocr_engine_factory_modes_and_fail_closed(
     from meddeid_vn.pixel import DEFAULT_ONNX_CONF_THRESHOLD
 
     assert DEFAULT_ONNX_CONF_THRESHOLD == 0.75
+    default_det = OnnxBurnInDetector(
+        model_path="unused.onnx",
+        session=_FakeOnnxSession(np.zeros((1, 5, 0), dtype=np.float32)),
+    )
+    assert default_det._conf_threshold == DEFAULT_ONNX_CONF_THRESHOLD == 0.75
     seen_confs: list[float] = []
 
     class _ConfStubDetector:

@@ -226,13 +226,16 @@ def _nms_xyxy(
     return keep
 
 
+DEFAULT_ONNX_CONF_THRESHOLD = 0.75
+
+
 class OnnxBurnInDetector:
     """Optional Kaggle-trained YOLOv8n ONNX detector conforming to OcrEngine."""
 
     def __init__(
         self,
         model_path: Path | str,
-        conf_threshold: float = 0.25,
+        conf_threshold: float = DEFAULT_ONNX_CONF_THRESHOLD,
         iou_threshold: float = 0.45,
         input_size: int = 800,
         session: Any | None = None,
@@ -323,9 +326,6 @@ class HybridBurnInOcrEngine:
 
 
 OcrMode = Literal["rapidocr", "hybrid_onnx", "noop"]
-
-
-DEFAULT_ONNX_CONF_THRESHOLD = 0.75
 
 
 class OcrEngineConfigError(ValueError):

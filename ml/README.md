@@ -1,6 +1,6 @@
 # Stage 3 Optional Kaggle GPU T4 Burn-In Detector (`ml/`)
 
-> **Status:** Training script ready — **NOT executed yet** on Kaggle GPU. Do not claim mAP or leak-rate gains until an actual training + held-out benchmark run is observed and logged in `docs/BENCHMARK_RESULTS.md`.
+> **Status:** Kaggle GPU T4 **v2** executed (`40` epochs, `0.054h`, `12.25 MB` ONNX, disjoint train pools: `TUNING_PHI_VALUES` + disjoint sizes/contrasts; synthetic val `mAP50=1.0`, `mAP50-95=0.994`). Held-out `v4` results (`conf=0.75`, tuned on `[:13]` Montgomery only): pooled CXR `2/2,000` (`[0.01%, 0.36%]`, cluster `[0.00%, 0.25%]`), Montgomery `0/1,000` (`[0.00%, 0.37%]`); keep `RapidOCR v3` for `US` (`LiverUS-107` quarantined `3/3` `[29.24%, 100.00%]` due to domain shift). See `docs/BENCHMARK_RESULTS.md`.
 
 ## Why This Exists
 
@@ -13,7 +13,7 @@ from meddeid_vn.pixel import HybridBurnInOcrEngine, OnnxBurnInDetector, RapidOcr
 
 engine = HybridBurnInOcrEngine(
     primary=RapidOcrAdapter(scan_border_strips=True),
-    detector=OnnxBurnInDetector("models/meddeid_burnin_vn_v1.onnx"),
+    detector=OnnxBurnInDetector("models/meddeid_burnin_vn_v1.onnx", conf_threshold=0.75),
 )
 ```
 

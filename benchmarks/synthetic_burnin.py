@@ -23,6 +23,11 @@ EVAL_FONT_NAMES: tuple[str, ...] = ("cour.ttf", "georgia.ttf", "consola.ttf")
 TUNING_SIZES: tuple[int, ...] = (16, 20)
 EVAL_SIZES: tuple[int, ...] = (15, 17, 19)
 
+TUNING_BG_INTENSITY = 26
+EVAL_BG_INTENSITY = 10
+TUNING_FG_INTENSITY_RANGE: tuple[int, int] = (192, 210)
+EVAL_FG_INTENSITY_RANGE: tuple[int, int] = (218, 250)
+
 TUNING_PHI_VALUES: tuple[str, ...] = (
     "Họ tên: NGUYỄN VĂN AN",
     "Ngày sinh: 02/03/1988",
@@ -78,19 +83,37 @@ def generate_burnin_dicom(
     pil_img = Image.fromarray(img_u8, mode="L")
     draw = ImageDraw.Draw(pil_img)
 
-    # Deterministic 2xN non-overlapping slot grid inside top and bottom 11% border bands.
-    band_h = max(30, int(height * 0.11))
+    # Deterministic 2xN non-overlapping slot grid inside top/bottom border bands.
     cols = max(1, (spans_per_image + 1) // 2)
-    slot_w = max(40, width // cols)
+    eval_band_h = max(30, int(height * 0.11))
+    if split == "tuning":
+        band_h = max(32, int(height * 0.12))
+        inset_x = min(max(8, width // 24), max(0, (width - cols * 44) // 2))
+        slot_w = max(40, (width - 2 * inset_x) // cols)
+    else:
+        band_h = eval_band_h
+        inset_x = 0
+        slot_w = max(40, width // cols)
+
+    size_step = 2
+    min_size = 12 if split == "tuning" else 11
 
     gt_boxes: list[BoundingBox] = []
     for idx in range(spans_per_image):
-        row = 0 if idx < cols else 1
-        col = idx if row == 0 else idx - cols
-        slot_x0 = col * slot_w + 4
-        slot_x1 = min(width - 4, (col + 1) * slot_w - 4)
-        slot_y0 = 4 if row == 0 else max(4, height - band_h + 4)
-        slot_y1 = min(band_h - 4, height - 4) if row == 0 else height - 4
+        if split == "tuning":
+            row = 1 if idx < cols else 0
+            col = (cols - 1) - (idx if idx < cols else idx - cols)
+            slot_x0 = inset_x + col * slot_w + 4
+            slot_x1 = min(width - inset_x - 4, inset_x + (col + 1) * slot_w - 4)
+            slot_y0 = 0 if row == 0 else max(4, height - eval_band_h)
+            slot_y1 = min(band_h - 4, height - 4) if row == 0 else height - 10
+        else:
+            row = 0 if idx < cols else 1
+            col = idx if row == 0 else idx - cols
+            slot_x0 = col * slot_w + 4
+            slot_x1 = min(width - 4, (col + 1) * slot_w - 4)
+            slot_y0 = 4 if row == 0 else max(4, height - band_h + 4)
+            slot_y1 = min(band_h - 4, height - 4) if row == 0 else height - 4
 
         text = phi_pool[(idx + rng.randrange(len(phi_pool))) % len(phi_pool)]
         chosen_size = rng.choice(sizes)
@@ -101,8 +124,8 @@ def generate_burnin_dicom(
 
         avail_w = max(20, slot_x1 - slot_x0 - 6)
         avail_h = max(16, slot_y1 - slot_y0 - 4)
-        while (tw > avail_w or th > avail_h) and chosen_size > 11:
-            chosen_size -= 1
+        while (tw > avail_w or th > avail_h) and chosen_size - size_step >= min_size:
+            chosen_size -= size_step
             font = _load_font(font_names, size=chosen_size, rng=rng)
             bbox = draw.textbbox((0, 0), text, font=font)
             tw = int(bbox[2] - bbox[0])
@@ -111,14 +134,21 @@ def generate_burnin_dicom(
         tw = max(1, min(tw, avail_w))
         th = max(1, min(th, avail_h))
         max_jx = max(0, slot_x1 - slot_x0 - tw - 4)
-        max_jy = max(0, slot_y1 - slot_y0 - th - 4)
         x0 = slot_x0 + (rng.randint(0, max_jx) if max_jx > 0 else 0)
-        y0 = slot_y0 + (rng.randint(0, max_jy) if max_jy > 0 else 0)
+        if split == "tuning":
+            # Keep tuning y0 strictly outside eval y0 bands:
+            # row 0: [0..3] vs eval >= 4; row 1: [base..base+3] vs eval >= base+4.
+            y0 = slot_y0 + rng.randint(0, 3)
+        else:
+            max_jy = max(0, slot_y1 - slot_y0 - th - 4)
+            y0 = slot_y0 + (rng.randint(0, max_jy) if max_jy > 0 else 0)
         x1 = min(width, x0 + tw + 4)
         y1 = min(height, y0 + th + 4)
 
-        draw.rectangle([x0, y0, x1, y1], fill=10)
-        fill_val = 235 if split == "tuning" else rng.randint(218, 250)
+        bg_val = TUNING_BG_INTENSITY if split == "tuning" else EVAL_BG_INTENSITY
+        draw.rectangle([x0, y0, x1, y1], fill=bg_val)
+        fg_range = TUNING_FG_INTENSITY_RANGE if split == "tuning" else EVAL_FG_INTENSITY_RANGE
+        fill_val = rng.randint(*fg_range)
         draw.text((x0 + 2, y0 + 1), text, fill=fill_val, font=font)
         gt_boxes.append(BoundingBox(x0=x0, y0=y0, x1=x1, y1=y1))
 

@@ -66,7 +66,7 @@ Record every non-trivial architectural, safety, or governance decision here. Nev
 
 ### ADR-008: Optional Kaggle GPU T4 Burn-In Detector (`ml/` + ONNX Stage 3 Adapter)
 - **Date:** 2026-12-25
-- **Status:** Accepted (training script ready; Kaggle T4 run pending)
+- **Status:** Accepted (Kaggle T4 v2 executed & benchmarked in `docs/BENCHMARK_RESULTS.md`; keep `RapidOCR v3` for `US`)
 - **Context:** All 3/3 remaining v3 pixel leaks occurred where Vietnamese burn-in text collided with inverted hospital markers (`PA`/`ERECT`/`(L)`). Hospital deployments must stay CPU-first, while portfolio/engineering workflows benefit from an optional GPU-trained detector.
 - **Decision:** Keep `RapidOCR` as the active CPU baseline; add lazy `OnnxBurnInDetector` and `HybridBurnInOcrEngine` in `src/meddeid_vn/pixel.py` plus a leakage-guarded YOLO training pipeline in `ml/` (capping optional Montgomery tuning input to `[:13]`, never touching held-out eval images).
 - **Consequences:** Zero extra required dependencies in core `.venv`; future Kaggle T4 ONNX weights plug cleanly into Stage 3 without altering fail-closed quarantine rules. No mAP or leak improvement is claimed until executed and benchmarked.

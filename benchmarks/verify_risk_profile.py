@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import math
 import os
 import platform
 import random
@@ -309,6 +311,108 @@ def _validate_cluster_pairs(raw: Any) -> list[tuple[int, int]] | None:
     return pairs
 
 
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _pool_cxr_reports(
+    latest: dict[str, Any],
+    nih_res: dict[str, Any],
+    *,
+    ocr_mode: OcrMode,
+    onnx_conf_threshold: float | None = None,
+    onnx_model_sha256: str | None = None,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Pool Montgomery + NIH CXR summaries only when engine, threshold, hash, and sums match."""
+    latest_mode = latest.get("ocr_engine_mode")
+    if latest_mode != ocr_mode:
+        return None, f"ocr_engine_mode={latest_mode!r}, expected {ocr_mode!r}"
+
+    if ocr_mode == "hybrid_onnx":
+        latest_conf = latest.get("onnx_conf_threshold")
+        if (
+            onnx_conf_threshold is None
+            or isinstance(latest_conf, bool)
+            or not isinstance(latest_conf, (int, float))
+            or not math.isfinite(float(latest_conf))
+            or not math.isclose(float(latest_conf), onnx_conf_threshold, rel_tol=0.0, abs_tol=1e-9)
+        ):
+            return (
+                None,
+                f"onnx_conf_threshold={latest_conf!r}, expected {onnx_conf_threshold!r}",
+            )
+        latest_sha = latest.get("onnx_model_sha256")
+        if (
+            not isinstance(onnx_model_sha256, str)
+            or not onnx_model_sha256
+            or not isinstance(latest_sha, str)
+            or not latest_sha
+            or latest_sha != onnx_model_sha256
+        ):
+            return None, "missing or mismatched onnx_model_sha256"
+
+    mont = latest.get("pixel_1000_span", {})
+    mont_sys = _validate_cluster_pairs(mont.get("sys_clusters"))
+    nih_sys = _validate_cluster_pairs(nih_res.get("sys_clusters"))
+    mont_em = _validate_cluster_pairs(mont.get("emitted_clusters"))
+    nih_em = _validate_cluster_pairs(nih_res.get("emitted_clusters"))
+    if mont_sys is None or nih_sys is None or mont_em is None or nih_em is None:
+        return None, "lacks valid per-image cluster arrays required for bootstrap 95% CI"
+
+    tot_spans = int(mont["total_synthetic_spans"]) + int(nih_res["total_synthetic_spans"])
+    tot_leaked = int(mont["emitted_leaked"]) + int(nih_res["emitted_leaked"])
+    tot_emitted_spans = int(mont["emitted_spans"]) + int(nih_res["emitted_spans"])
+    tot_emitted_redacted = int(mont["emitted_redacted"]) + int(nih_res["emitted_redacted"])
+    tot_passed = int(mont["full_passed_images"]) + int(nih_res["full_passed_images"])
+    tot_quar = int(mont["full_quarantined_images"]) + int(nih_res["full_quarantined_images"])
+    pooled_sys = [*mont_sys, *nih_sys]
+    pooled_em = [*mont_em, *nih_em]
+    invariants_ok = (
+        len(mont_sys) == int(mont["images_evaluated"])
+        and len(nih_sys) == int(nih_res["images_evaluated"])
+        and len(mont_em) == int(mont["full_passed_images"])
+        and len(nih_em) == int(nih_res["full_passed_images"])
+        and sum(b for _, b in pooled_sys) == tot_spans
+        and sum(a for a, _ in pooled_sys) == tot_leaked
+        and sum(b for _, b in pooled_em) == tot_emitted_spans
+        and sum(a for a, _ in pooled_em) == tot_leaked
+    )
+    if not invariants_ok:
+        return None, "cluster arrays do not match image counts or span totals"
+
+    combined: dict[str, Any] = {
+        "ocr_engine_mode": ocr_mode,
+        "images_evaluated": tot_passed + tot_quar,
+        "total_synthetic_spans": tot_spans,
+        "full_passed_images": tot_passed,
+        "full_quarantined_images": tot_quar,
+        "quarantine_rate_ci_95": list(clopper_pearson_ci(tot_quar, tot_passed + tot_quar)),
+        "emitted_spans": tot_emitted_spans,
+        "emitted_redacted": tot_emitted_redacted,
+        "emitted_leaked": tot_leaked,
+        "emitted_leak_rate_ci_95": list(
+            clopper_pearson_ci(tot_leaked, tot_emitted_spans)
+            if tot_emitted_spans > 0
+            else (0.0, 1.0)
+        ),
+        "system_emitted_leak_vs_all_spans_ci_95": list(clopper_pearson_ci(tot_leaked, tot_spans)),
+        "system_emitted_leak_cluster_ci_95": list(
+            cluster_bootstrap_ci(pooled_sys, seed=NIH_SEED) if pooled_sys else (0.0, 0.0)
+        ),
+        "emitted_leak_rate_cluster_ci_95": list(
+            cluster_bootstrap_ci(pooled_em, seed=NIH_SEED) if pooled_em else (0.0, 1.0)
+        ),
+    }
+    if ocr_mode == "hybrid_onnx":
+        combined["onnx_conf_threshold"] = onnx_conf_threshold
+        combined["onnx_model_sha256"] = onnx_model_sha256
+    return combined, None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Verify NIH 1,000-span & LiverUS-107 E2E.")
     parser.add_argument(
@@ -333,11 +437,18 @@ def main() -> int:
 
     profile = load_profile("profiles/vn_strict_v1.yaml")
     ocr_mode: OcrMode = "hybrid_onnx" if args.onnx_model is not None else "rapidocr"
+    onnx_sha256 = _sha256_file(args.onnx_model) if args.onnx_model is not None else None
     engine = build_ocr_engine(
         mode=ocr_mode,
         onnx_model_path=args.onnx_model,
         conf_threshold=args.onnx_conf,
     )
+    if (
+        onnx_sha256 is not None
+        and args.onnx_model is not None
+        and _sha256_file(args.onnx_model) != onnx_sha256
+    ):
+        raise RuntimeError("ONNX model file changed during initialization")
     suffix = f"_{args.out_suffix.strip()}" if args.out_suffix.strip() else ""
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -348,83 +459,18 @@ def main() -> int:
     latest_path = OUT_DIR / f"latest_report{suffix}.json"
     if latest_path.exists():
         latest = json.loads(latest_path.read_text(encoding="utf-8"))
-        latest_mode = latest.get("ocr_engine_mode")
-        mont = latest.get("pixel_1000_span", {})
-        mont_sys = _validate_cluster_pairs(mont.get("sys_clusters"))
-        nih_sys = _validate_cluster_pairs(nih_res.get("sys_clusters"))
-        mont_em = _validate_cluster_pairs(mont.get("emitted_clusters"))
-        nih_em = _validate_cluster_pairs(nih_res.get("emitted_clusters"))
-        if latest_mode != ocr_mode:
+        combined, skip_reason = _pool_cxr_reports(
+            latest,
+            nih_res,
+            ocr_mode=ocr_mode,
+            onnx_conf_threshold=args.onnx_conf if ocr_mode == "hybrid_onnx" else None,
+            onnx_model_sha256=onnx_sha256 if ocr_mode == "hybrid_onnx" else None,
+        )
+        if skip_reason is not None:
             print(
-                f"[WARN] Skipping pooled 2,000-span summary: {latest_path.name} uses "
-                f"ocr_engine_mode={latest_mode!r}, expected {ocr_mode!r}",
+                f"[WARN] Skipping pooled 2,000-span summary: {latest_path.name} {skip_reason}",
                 flush=True,
             )
-        elif mont_sys is None or nih_sys is None or mont_em is None or nih_em is None:
-            print(
-                f"[WARN] Skipping pooled 2,000-span summary: {latest_path.name} lacks "
-                "valid per-image cluster arrays required for bootstrap 95% CI",
-                flush=True,
-            )
-        else:
-            tot_spans = int(mont["total_synthetic_spans"]) + int(nih_res["total_synthetic_spans"])
-            tot_leaked = int(mont["emitted_leaked"]) + int(nih_res["emitted_leaked"])
-            tot_emitted_spans = int(mont["emitted_spans"]) + int(nih_res["emitted_spans"])
-            tot_emitted_redacted = int(mont["emitted_redacted"]) + int(nih_res["emitted_redacted"])
-            tot_passed = int(mont["full_passed_images"]) + int(nih_res["full_passed_images"])
-            tot_quar = int(mont["full_quarantined_images"]) + int(
-                nih_res["full_quarantined_images"]
-            )
-            pooled_sys = [*mont_sys, *nih_sys]
-            pooled_em = [*mont_em, *nih_em]
-            invariants_ok = (
-                len(mont_sys) == int(mont["images_evaluated"])
-                and len(nih_sys) == int(nih_res["images_evaluated"])
-                and len(mont_em) == int(mont["full_passed_images"])
-                and len(nih_em) == int(nih_res["full_passed_images"])
-                and sum(b for _, b in pooled_sys) == tot_spans
-                and sum(a for a, _ in pooled_sys) == tot_leaked
-                and sum(b for _, b in pooled_em) == tot_emitted_spans
-                and sum(a for a, _ in pooled_em) == tot_leaked
-            )
-            if not invariants_ok:
-                print(
-                    f"[WARN] Skipping pooled 2,000-span summary: {latest_path.name} cluster "
-                    "arrays do not match image counts or span totals",
-                    flush=True,
-                )
-            else:
-                combined = {
-                    "ocr_engine_mode": ocr_mode,
-                    "images_evaluated": tot_passed + tot_quar,
-                    "total_synthetic_spans": tot_spans,
-                    "full_passed_images": tot_passed,
-                    "full_quarantined_images": tot_quar,
-                    "quarantine_rate_ci_95": list(
-                        clopper_pearson_ci(tot_quar, tot_passed + tot_quar)
-                    ),
-                    "emitted_spans": tot_emitted_spans,
-                    "emitted_redacted": tot_emitted_redacted,
-                    "emitted_leaked": tot_leaked,
-                    "emitted_leak_rate_ci_95": list(
-                        clopper_pearson_ci(tot_leaked, tot_emitted_spans)
-                        if tot_emitted_spans > 0
-                        else (0.0, 1.0)
-                    ),
-                    "system_emitted_leak_vs_all_spans_ci_95": list(
-                        clopper_pearson_ci(tot_leaked, tot_spans)
-                    ),
-                    "system_emitted_leak_cluster_ci_95": list(
-                        cluster_bootstrap_ci(pooled_sys, seed=NIH_SEED)
-                        if pooled_sys
-                        else (0.0, 0.0)
-                    ),
-                    "emitted_leak_rate_cluster_ci_95": list(
-                        cluster_bootstrap_ci(pooled_em, seed=NIH_SEED)
-                        if pooled_em
-                        else (0.0, 1.0)
-                    ),
-                }
     elif suffix:
         print(
             f"[WARN] Missing paired report {latest_path.name}; skipping pooled 2,000-span summary.",
@@ -443,6 +489,7 @@ def main() -> int:
     }
     if ocr_mode == "hybrid_onnx":
         payload["onnx_conf_threshold"] = args.onnx_conf
+        payload["onnx_model_sha256"] = onnx_sha256
     out_path = OUT_DIR / f"risk_verification{suffix}.json"
     out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
