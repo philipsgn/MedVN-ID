@@ -50,7 +50,7 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 - [x] `worker/` — Celery + Redis async queue tasks (`worker/tasks.py`, JSON-only, fail-closed)
 - [x] `benchmarks/` — Clopper-Pearson 95% CI metrics, disjoint Vietnamese synthetic burn-in (non-overlapping slots), real `dicom-anonymizer`/`deid` runners, IDC ultrasound fetcher, full 200-DICOM + 1,000-span runner (`docs/BENCHMARK_RESULTS.md`)
 - [x] `tests/` — Core unit & integration tests (86 synthetic + public DICOM tests: foundation, crypto, whitelist, pixel/OCR/ONNX, validation, quarantine, baselines, FastAPI/batch/jobs, C-STORE, worker, PG audit/quarantine, isolated storage, dataset v3/model card, smoke verifier, TCIA 2D E2E)
-- [x] `Dockerfile`, `web/Dockerfile`, `web/.dockerignore`, `docker-compose.yml` (one-command 6-container stack: API, web Nginx SPA, worker, Redis, `chainguard/minio`, PostgreSQL; live `docker compose up --build -d` + `scripts/smoke_e2e_docker.py` passed)
+- [x] `Dockerfile`, `web/Dockerfile`, `web/.dockerignore`, `docker-compose.yml` (6-container stack: API, web Nginx SPA, worker, Redis, `chainguard/minio`, PostgreSQL; live `memory` smoke, live `postgres`+MinIO+Celery async job E2E, and live browser SPA UI verified)
 - [x] `.github/workflows/ci.yml` — Automated pytest, ruff, mypy, and `< 8 KB` doc checks
 
 ## D. Portfolio Quality & Release Gates
