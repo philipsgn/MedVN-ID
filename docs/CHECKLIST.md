@@ -50,7 +50,7 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 - [x] `worker/` — Celery + Redis async queue tasks (`worker/tasks.py`, JSON-only, fail-closed)
 - [x] `benchmarks/` — Clopper-Pearson 95% CI metrics, disjoint Vietnamese synthetic burn-in (non-overlapping slots), real `dicom-anonymizer`/`deid` runners, IDC ultrasound fetcher, full 200-DICOM + 1,000-span runner (`docs/BENCHMARK_RESULTS.md`)
 - [x] `tests/` — Core unit & integration tests (86 synthetic + public DICOM tests: foundation, crypto, whitelist, pixel/OCR/ONNX, validation, quarantine, baselines, FastAPI/batch/jobs, C-STORE, worker, PG audit/quarantine, isolated storage, dataset v3/model card, smoke verifier, TCIA 2D E2E)
-- [x] `Dockerfile`, `web/Dockerfile`, `docker-compose.yml` (one-command stack: API, web Nginx SPA, worker, Redis, MinIO, PostgreSQL; `docker compose config --quiet` passed; live `docker compose up` deferred until release)
+- [x] `Dockerfile`, `web/Dockerfile`, `web/.dockerignore`, `docker-compose.yml` (one-command 6-container stack: API, web Nginx SPA, worker, Redis, `chainguard/minio`, PostgreSQL; live `docker compose up --build -d` + `scripts/smoke_e2e_docker.py` passed)
 - [x] `.github/workflows/ci.yml` — Automated pytest, ruff, mypy, and `< 8 KB` doc checks
 
 ## D. Portfolio Quality & Release Gates
@@ -61,7 +61,7 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 - [x] Every headline metric reports Clopper-Pearson 95% CI, sample size, and unit of analysis; no absolute claims (`cluster_bootstrap_ci` also wired)
 - [x] Fail-closed quarantine behavior verified by automated tests (`86/86` `pytest` passing)
 - [x] Limitations & Threats to Validity section published with failure-case images (`docs/DATA_AND_COMPLIANCE.md`; gallery in gitignored `data/output/benchmarks/failure_gallery/`, cataloged in `docs/BENCHMARK_RESULTS.md`)
-- [ ] Green `pytest`, green CI, single-command Docker, fixed seeds (`pytest`/`ruff`/`mypy`/`web` build/`docker compose config --quiet` verified; live `docker compose up` deferred until release)
+- [ ] Green `pytest`, green CI, single-command Docker, fixed seeds (`86/86` `pytest`, `ruff`/`mypy`/`web` build, live 6-container `docker compose up --build -d` + `smoke_e2e_docker.py` verified; GitHub Actions run pending push)
 - [x] Data statement, source attribution, and licensing documented (`docs/DATA_AND_COMPLIANCE.md`, `docs/DATASET_CHECKLIST.md`)
 - [x] Visible banner stating "not a diagnostic device" and "not a legal compliance solution" (`README.md`, `web/src/App.tsx`, `api/app.py`)
 - [ ] 60-second demo video telling a clear story on synthetic data (manual recording pending)

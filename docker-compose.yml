@@ -10,6 +10,7 @@ services:
       MEDDEID_DATABASE_URL: postgresql://${POSTGRES_USER:-meddeid}:${POSTGRES_PASSWORD:-change-me-local-only}@postgres:5432/meddeid
       MEDDEID_OCR_MODE: ${MEDDEID_OCR_MODE:-auto}
       MEDDEID_ONNX_MODEL_PATH: ${MEDDEID_ONNX_MODEL_PATH:-}
+      MEDDEID_K_PROJECT: ${MEDDEID_K_PROJECT:-}
     volumes:
       - ./models:/app/models:ro
     ports:
@@ -39,6 +40,7 @@ services:
       MEDDEID_DATABASE_URL: postgresql://${POSTGRES_USER:-meddeid}:${POSTGRES_PASSWORD:-change-me-local-only}@postgres:5432/meddeid
       MEDDEID_OCR_MODE: ${MEDDEID_OCR_MODE:-auto}
       MEDDEID_ONNX_MODEL_PATH: ${MEDDEID_ONNX_MODEL_PATH:-}
+      MEDDEID_K_PROJECT: ${MEDDEID_K_PROJECT:-}
     volumes:
       - ./models:/app/models:ro
     depends_on:
@@ -82,7 +84,7 @@ services:
       - "6379:6379"
 
   minio:
-    image: minio/minio:latest
+    image: chainguard/minio:latest
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-change-me-local-only}

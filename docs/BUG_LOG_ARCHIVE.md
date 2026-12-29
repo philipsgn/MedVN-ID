@@ -1,4 +1,4 @@
-# Bug Log Archive (`BUG-001` to `BUG-003`)
+# Bug Log Archive (`BUG-001` to `BUG-004`)
 
 Archived historical entries from [BUG_LOG.md](BUG_LOG.md) to keep every active Markdown file under **8,192 bytes (8 KB)** (`context-mode` rule). Never include real patient PHI here.
 
@@ -27,3 +27,11 @@ Archived historical entries from [BUG_LOG.md](BUG_LOG.md) to keep every active M
 - **Fix Summary:** Enforced `[0, 13]` cap, disjoint train sizes/contrasts, exact cluster sums, cached ONNX `/health` probe, `_require()` + `dcmread`.
 - **Regression Test:** `tests/test_ml_onnx_detector.py`, `tests/test_service_listener.py`, `tests/test_smoke_e2e.py`
 - **Docs Synced:** `docs/BUG_LOG.md`, `CHANGELOG.md`
+
+### BUG-004: Close Codex v4 audit defects (tuning split, pooling hash, `/health` conf, docs)
+- **Date:** 2026-12-29 | **Severity:** High | **Stage:** Benchmarks / API / Stage 3 / Docs
+- **Symptom:** Tuning/eval overlap, `>= 85%` proxy drift, unhashed pooling, `/health` conf gap, `0.25` default, claim/CI gaps.
+- **Root Cause:** Split/hash guards, health parity, default constant, and docs drifted from `v4`.
+- **Fix Summary:** Disjoint `tuning` (`bg=26, fg=192–210`, even `{12..20}` step `-2`, disjoint `y0`), default `0.75`, pre/post-load ONNX SHA-256 pooling gate, `/health` conf & corrupt-`auto` parity, proxy/CI/claim sync.
+- **Regression Test:** `tests/test_benchmarks.py`, `tests/test_ml_onnx_detector.py`, `tests/test_service_listener.py`
+- **Docs Synced:** `README.md`, `ml/README.md`, `CHANGELOG.md`, `docs/BENCHMARK_PROTOCOL.md`, `docs/BENCHMARK_RESULTS.md`, `docs/CHECKLIST.md`, `docs/BUG_LOG.md`
