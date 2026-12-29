@@ -3,16 +3,22 @@
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
+import hmac
 import io
 import json
 import math
 import os
+import secrets
 import threading
 import time
 import uuid
+import zipfile
 from collections import Counter, OrderedDict, deque
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, suppress
+from email.parser import BytesParser
+from email.policy import default as email_default_policy
 from pathlib import Path
 from typing import Any, Literal
 
@@ -45,6 +51,8 @@ from meddeid_vn.quarantine import evaluate_quarantine_gate, run_deid_pipeline
 
 DEFAULT_TTL_SECONDS = 900
 DEFAULT_MAX_UPLOAD_MB = 50
+DEFAULT_MAX_BATCH_FILES = 16
+DEFAULT_MAX_BATCH_UPLOAD_MB = 100
 DEFAULT_MAX_STORE_ENTRIES = 64
 DEFAULT_MAX_STORE_MB = 256
 DEFAULT_MAX_DECODED_PIXELS = 25_000_000
@@ -124,24 +132,36 @@ def _safe_dicom_int(value: Any, default: int) -> int:
 
 
 class _UploadSizeLimitMiddleware:
-    """ASGI guard rejecting oversized POST /deidentify bodies before multipart parsing/spooling."""
+    """ASGI guard rejecting oversized uploads before multipart parsing/spooling."""
 
-    def __init__(self, app: Any, max_upload_bytes: int) -> None:
+    def __init__(
+        self,
+        app: Any,
+        max_upload_bytes: int,
+        max_batch_upload_bytes: int | None = None,
+    ) -> None:
         self._app = app
-        self._max_upload_bytes = max(1, max_upload_bytes)
+        self._limits = {
+            "/deidentify": max(1, max_upload_bytes),
+            "/deidentify/batch": max(
+                1,
+                max_batch_upload_bytes if max_batch_upload_bytes is not None else max_upload_bytes,
+            ),
+        }
 
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         if scope.get("type") != "http" or scope.get("method") != "POST":
             await self._app(scope, receive, send)
             return
-        if scope.get("path") != "/deidentify":
+        limit = self._limits.get(str(scope.get("path", "")))
+        if limit is None:
             await self._app(scope, receive, send)
             return
 
         for raw_k, raw_v in scope.get("headers", ()):
             if raw_k.lower() == b"content-length":
                 try:
-                    if int(raw_v.decode("ascii").strip()) > self._max_upload_bytes:
+                    if int(raw_v.decode("ascii").strip()) > limit:
                         await self._send_413(send)
                         return
                 except ValueError:
@@ -156,7 +176,7 @@ class _UploadSizeLimitMiddleware:
                 break
             body = msg.get("body", b"")
             received_bytes += len(body)
-            if received_bytes > self._max_upload_bytes:
+            if received_bytes > limit:
                 await self._send_413(send)
                 return
             buffered_messages.append(msg)
@@ -212,7 +232,10 @@ class InMemoryCaseStore:
         self._diffs: dict[str, dict[str, Any]] = {}
         self._quarantine: dict[str, PipelineResult] = {}
         self._case_audits: dict[str, list[AuditRecord]] = {}
+        self._batch_audits: dict[str, list[AuditRecord]] = {}
         self._review_audits: deque[tuple[float, int, AuditRecord]] = deque()
+        self._batches: OrderedDict[str, tuple[float, int, bytes, str]] = OrderedDict()
+        self._batch_bytes = 0
         self._review_bytes = 0
         self._total_bytes = 0
 
@@ -226,11 +249,25 @@ class InMemoryCaseStore:
         self._quarantine.pop(case_id, None)
         self._case_audits.pop(case_id, None)
 
-    def _evict_expired_locked(self) -> None:
+    def _used_bytes_locked(self) -> int:
+        return self._total_bytes + self._review_bytes + self._batch_bytes
+
+    def _drop_batch_locked(self, batch_id: str) -> None:
+        entry = self._batches.pop(batch_id, None)
+        if entry is not None:
+            self._batch_bytes = max(0, self._batch_bytes - entry[1])
+        self._batch_audits.pop(batch_id, None)
+
+    def _evict_expired_locked(self, *, protect_batch_id: str | None = None) -> None:
         now = self._clock()
         expired = [cid for cid, (ts, _) in self._meta.items() if (now - ts) >= self._ttl]
         for cid in expired:
             self._drop_case_locked(cid)
+        expired_batches = [
+            bid for bid, (ts, _, _, _) in self._batches.items() if (now - ts) >= self._ttl
+        ]
+        for bid in expired_batches:
+            self._drop_batch_locked(bid)
         while self._review_audits and (now - self._review_audits[0][0]) >= self._ttl:
             _, r_bytes, _ = self._review_audits.popleft()
             self._review_bytes = max(0, self._review_bytes - r_bytes)
@@ -238,19 +275,27 @@ class InMemoryCaseStore:
         while len(self._review_audits) > max_reviews:
             _, r_bytes, _ = self._review_audits.popleft()
             self._review_bytes = max(0, self._review_bytes - r_bytes)
-        # Shed oldest review audit logs before evicting active clean/quarantine case entries.
-        while (
-            self._review_audits
-            and (self._total_bytes + self._review_bytes) > self._max_total_bytes
-        ):
+        # Shed oldest review audit logs before evicting active clean/quarantine/batch entries.
+        while self._review_audits and self._used_bytes_locked() > self._max_total_bytes:
             _, r_bytes, _ = self._review_audits.popleft()
             self._review_bytes = max(0, self._review_bytes - r_bytes)
-        while self._meta and (
-            len(self._meta) > self._max_entries
-            or (self._total_bytes + self._review_bytes) > self._max_total_bytes
+        # Unified entry cap: len(_meta) + len(_batches) <= _max_entries.
+        while (len(self._meta) + len(self._batches)) > self._max_entries or (
+            self._used_bytes_locked() > self._max_total_bytes
         ):
-            oldest_id = next(iter(self._meta))
-            self._drop_case_locked(oldest_id)
+            evicted = False
+            if self._meta:
+                oldest_cid = next(iter(self._meta))
+                self._drop_case_locked(oldest_cid)
+                evicted = True
+            elif self._batches:
+                for bid in list(self._batches.keys()):
+                    if bid != protect_batch_id:
+                        self._drop_batch_locked(bid)
+                        evicted = True
+                        break
+            if not evicted:
+                break
 
     def evict_expired(self) -> None:
         with self._lock:
@@ -360,7 +405,9 @@ class InMemoryCaseStore:
     def get_audits(self, case_id: str) -> list[AuditRecord]:
         with self._lock:
             self._evict_expired_locked()
-            return list(self._case_audits.get(case_id, ()))
+            if case_id in self._case_audits:
+                return list(self._case_audits[case_id])
+            return list(self._batch_audits.get(case_id, ()))
 
     def list_quarantined(self) -> list[PipelineResult]:
         with self._lock:
@@ -394,16 +441,53 @@ class InMemoryCaseStore:
             self._evict_expired_locked()
             return result
 
+    def put_batch(
+        self,
+        batch_id: str,
+        zip_bytes: bytes,
+        access_token: str,
+        audits: list[AuditRecord] | None = None,
+    ) -> None:
+        with self._lock:
+            batch_audits = list(audits or [])
+            audit_bytes = sum(_estimate_json_bytes(rec.model_dump()) for rec in batch_audits)
+            entry_bytes = len(zip_bytes) + len(access_token.encode("utf-8")) + audit_bytes
+            if entry_bytes > self._max_total_bytes:
+                raise StoreCapacityError("Batch ZIP exceeds maximum in-memory store byte budget")
+            self._drop_batch_locked(batch_id)
+            now = self._clock()
+            self._batches[batch_id] = (now, entry_bytes, zip_bytes, access_token)
+            self._batch_audits[batch_id] = batch_audits
+            self._batch_bytes += entry_bytes
+            self._evict_expired_locked(protect_batch_id=batch_id)
+            if batch_id not in self._batches:
+                raise StoreCapacityError("Batch ZIP could not be retained in store")
+
+    def get_batch(self, batch_id: str, access_token: str) -> bytes | None:
+        with self._lock:
+            self._evict_expired_locked()
+            entry = self._batches.get(batch_id)
+            if entry is None or not access_token:
+                return None
+            if not hmac.compare_digest(
+                entry[3].encode("utf-8"),
+                access_token.encode("utf-8"),
+            ):
+                return None
+            self._batches.move_to_end(batch_id)
+            return entry[2]
+
     def stats(self) -> dict[str, int]:
         with self._lock:
             self._evict_expired_locked()
             return {
-                "entries": len(self._meta),
-                "bytes": self._total_bytes + self._review_bytes,
+                "entries": len(self._meta) + len(self._batches),
+                "bytes": self._used_bytes_locked(),
                 "max_entries": self._max_entries,
                 "max_total_bytes": self._max_total_bytes,
                 "clean_entries": len(self._clean),
                 "quarantine_entries": len(self._quarantine),
+                "batch_entries": len(self._batches),
             }
 
 
@@ -599,6 +683,86 @@ def _make_synthetic_demo_dicom() -> Dataset:
     return ds
 
 
+def _parse_dicom_date(value: Any) -> dt.date | None:
+    raw = str(value or "").strip()
+    if len(raw) != 8 or not raw.isdigit():
+        return None
+    try:
+        return dt.date(int(raw[0:4]), int(raw[4:6]), int(raw[6:8]))
+    except ValueError:
+        return None
+
+
+def _safe_modality_label(modality: str) -> str:
+    norm = modality.strip().upper()
+    if norm in {"CR", "DX", "US", "XA", "RF", "MG", "SC", "OT"}:
+        return norm
+    return "UNKNOWN" if not norm else "OTHER"
+
+
+def _parse_in_memory_multipart_files(content_type: str, body: bytes) -> list[bytes]:
+    """Parse multipart/form-data file parts purely in memory (zero disk spooling)."""
+    if "multipart/form-data" not in content_type.lower():
+        raise ValueError("Expected multipart/form-data content type")
+    header_bytes = f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode("latin-1")
+    msg = BytesParser(policy=email_default_policy).parsebytes(header_bytes + body)
+    if not msg.is_multipart():
+        raise ValueError("Invalid multipart payload")
+    items: list[bytes] = []
+    for part in msg.iter_parts():
+        if part.get_content_disposition() != "form-data":
+            continue
+        if part.get_param("name", header="content-disposition") != "files":
+            continue
+        payload = part.get_payload(decode=True)
+        if isinstance(payload, bytes):
+            items.append(payload)
+    return items
+
+
+def _compute_linkage_summary(
+    pairs: list[tuple[Dataset, Dataset]],
+) -> dict[str, Any]:
+    """Compute aggregate PHI-free longitudinal linkage proof (no raw dates or hashes)."""
+    unique_patients: set[str] = set()
+    unique_studies: set[str] = set()
+    patient_visits: dict[str, list[tuple[dt.date, dt.date]]] = {}
+
+    for orig_ds, clean_ds in pairs:
+        clean_pid = str(clean_ds.get("PatientID", "")).strip()
+        clean_study = str(clean_ds.get("StudyInstanceUID", "")).strip()
+        if clean_pid:
+            unique_patients.add(clean_pid)
+        if clean_study:
+            unique_studies.add(clean_study)
+        orig_dt = _parse_dicom_date(orig_ds.get("StudyDate"))
+        clean_dt = _parse_dicom_date(clean_ds.get("StudyDate"))
+        if clean_pid and orig_dt is not None and clean_dt is not None:
+            patient_visits.setdefault(clean_pid, []).append((orig_dt, clean_dt))
+
+    multi_visit_patients = 0
+    delta_preserved: bool | None = None
+    for visits in patient_visits.values():
+        distinct_orig = {o for o, _ in visits}
+        if len(distinct_orig) >= 2:
+            multi_visit_patients += 1
+            if delta_preserved is None:
+                delta_preserved = True
+            base_orig, base_clean = visits[0]
+            for orig_dt, clean_dt in visits[1:]:
+                if (clean_dt - base_clean).days != (orig_dt - base_orig).days:
+                    delta_preserved = False
+                    break
+
+    return {
+        "instance_count": len(pairs),
+        "unique_patients": len(unique_patients),
+        "unique_studies": len(unique_studies),
+        "multi_visit_patients": multi_visit_patients,
+        "delta_days_preserved": delta_preserved,
+    }
+
+
 def _cors_origins() -> list[str]:
     extra = os.environ.get("MEDDEID_CORS_ORIGINS", "").strip()
     origins = list(DEFAULT_CORS_ORIGINS)
@@ -616,6 +780,8 @@ def create_app(
     tcia_2d_json_path: Path | str = DEFAULT_TCIA_2D_JSON,
     allow_noop_ocr: bool = False,
     max_upload_bytes: int | None = None,
+    max_batch_files: int | None = None,
+    max_batch_upload_bytes: int | None = None,
     max_store_entries: int | None = None,
     max_store_bytes: int | None = None,
     max_decoded_pixels: int | None = None,
@@ -627,6 +793,16 @@ def create_app(
         max(1, max_upload_bytes)
         if max_upload_bytes is not None
         else _env_int("MEDDEID_MAX_UPLOAD_MB", DEFAULT_MAX_UPLOAD_MB) * 1024 * 1024
+    )
+    eff_max_batch_files = (
+        max(1, max_batch_files)
+        if max_batch_files is not None
+        else _env_int("MEDDEID_MAX_BATCH_FILES", DEFAULT_MAX_BATCH_FILES)
+    )
+    eff_max_batch_upload_bytes = (
+        max(1, max_batch_upload_bytes)
+        if max_batch_upload_bytes is not None
+        else _env_int("MEDDEID_MAX_BATCH_UPLOAD_MB", DEFAULT_MAX_BATCH_UPLOAD_MB) * 1024 * 1024
     )
     eff_max_store_entries = (
         max(1, max_store_entries)
@@ -690,7 +866,11 @@ def create_app(
         lifespan=_lifespan,
     )
     # Add upload limiter inside CORS so oversized uploads are rejected pre-multipart with CORS.
-    app.add_middleware(_UploadSizeLimitMiddleware, max_upload_bytes=eff_max_upload_bytes)
+    app.add_middleware(
+        _UploadSizeLimitMiddleware,
+        max_upload_bytes=eff_max_upload_bytes,
+        max_batch_upload_bytes=eff_max_batch_upload_bytes,
+    )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=_cors_origins(),
@@ -1184,6 +1364,8 @@ def create_app(
             "store": store.stats(),
             "limits": {
                 "max_upload_bytes": eff_max_upload_bytes,
+                "max_batch_files": eff_max_batch_files,
+                "max_batch_upload_bytes": eff_max_batch_upload_bytes,
                 "max_decoded_pixels": eff_max_decoded_pixels,
                 "max_decoded_frames": eff_max_decoded_frames,
                 "max_concurrent_ocr": eff_max_concurrent_ocr,
@@ -1265,6 +1447,524 @@ def create_app(
             raise HTTPException(status_code=500, detail="Failed to quarantine request") from None
 
         return await _run_guarded(ds, ocr_mode=ocr_mode, strict_full_image=strict_full_image)
+
+    def _run_batch_item(
+        raw_bytes: bytes,
+        key: bytes,
+        ocr_mode: OcrMode | None,
+        strict_full_image: bool,
+    ) -> tuple[
+        Dataset | None,
+        Dataset | None,
+        PipelineResult,
+        list[AuditRecord],
+        dict[str, Any],
+        str,
+    ]:
+        """Run Stages 1-5 on one batch member without publishing to downloadable store."""
+        started_at = time.monotonic()
+        try:
+            ds = dcmread(io.BytesIO(raw_bytes))
+        except Exception:
+            cid = _new_retrieval_id()
+            held = evaluate_quarantine_gate(cid, profile, [QuarantineReason.CORRUPT_INPUT])
+            audit = AuditRecord(
+                action="ingest",
+                tag_category="dicom_parse",
+                hashed_case_id=cid,
+                outcome=PipelineStatus.QUARANTINE,
+                quarantine_reason=QuarantineReason.CORRUPT_INPUT,
+                profile_version=profile_version,
+            )
+            return (
+                None,
+                None,
+                held,
+                [audit],
+                {
+                    "modality": "UNKNOWN",
+                    "private_tags_dropped": 0,
+                    "total_tags_dropped": 0,
+                    "retained_tags": 0,
+                    "ocr_mode": "ingest_error",
+                    "latency_ms": (time.monotonic() - started_at) * 1000.0,
+                },
+                "UNKNOWN",
+            )
+
+        modality = str(ds.get("Modality", "")).strip().upper()
+        cid = _new_retrieval_id()
+        try:
+            ocr_engine, resolved_mode = build_ocr_engine_from_env(
+                mode=ocr_mode,
+                modality=modality,
+            )
+        except OcrEngineConfigError:
+            held = evaluate_quarantine_gate(
+                cid,
+                profile,
+                [QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR],
+            )
+            audit = AuditRecord(
+                action="pixel_ocr_init",
+                tag_category="pixel_ocr",
+                hashed_case_id=cid,
+                outcome=PipelineStatus.QUARANTINE,
+                quarantine_reason=QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR,
+                profile_version=profile_version,
+            )
+            return (
+                ds,
+                None,
+                held,
+                [audit],
+                {
+                    "modality": modality or "UNKNOWN",
+                    "private_tags_dropped": 0,
+                    "total_tags_dropped": 0,
+                    "retained_tags": 0,
+                    "ocr_mode": "misconfigured",
+                    "latency_ms": (time.monotonic() - started_at) * 1000.0,
+                },
+                modality,
+            )
+
+        if not _check_decoded_bounds(ds):
+            held = evaluate_quarantine_gate(
+                cid,
+                profile,
+                [QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR],
+            )
+            audit = AuditRecord(
+                action="pixel_bounds_check",
+                tag_category="pixel_bounds",
+                hashed_case_id=cid,
+                outcome=PipelineStatus.QUARANTINE,
+                quarantine_reason=QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR,
+                profile_version=profile_version,
+            )
+            return (
+                ds,
+                None,
+                held,
+                [audit],
+                {
+                    "modality": modality or "UNKNOWN",
+                    "private_tags_dropped": 0,
+                    "total_tags_dropped": 0,
+                    "retained_tags": 0,
+                    "ocr_mode": resolved_mode,
+                    "latency_ms": (time.monotonic() - started_at) * 1000.0,
+                },
+                modality,
+            )
+
+        try:
+            before_arr = np.asarray(ds.pixel_array).copy()
+        except Exception:
+            held = evaluate_quarantine_gate(
+                cid,
+                profile,
+                [QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR],
+            )
+            audit = AuditRecord(
+                action="pixel_decode",
+                tag_category="pixel_decode",
+                hashed_case_id=cid,
+                outcome=PipelineStatus.QUARANTINE,
+                quarantine_reason=QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR,
+                profile_version=profile_version,
+            )
+            return (
+                ds,
+                None,
+                held,
+                [audit],
+                {
+                    "modality": modality or "UNKNOWN",
+                    "private_tags_dropped": 0,
+                    "total_tags_dropped": 0,
+                    "retained_tags": 0,
+                    "ocr_mode": resolved_mode,
+                    "latency_ms": (time.monotonic() - started_at) * 1000.0,
+                },
+                modality,
+            )
+
+        if not _array_within_bounds(before_arr, ds):
+            held = evaluate_quarantine_gate(
+                cid,
+                profile,
+                [QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR],
+            )
+            audit = AuditRecord(
+                action="pixel_bounds_check",
+                tag_category="pixel_bounds",
+                hashed_case_id=cid,
+                outcome=PipelineStatus.QUARANTINE,
+                quarantine_reason=QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR,
+                profile_version=profile_version,
+            )
+            return (
+                ds,
+                None,
+                held,
+                [audit],
+                {
+                    "modality": modality or "UNKNOWN",
+                    "private_tags_dropped": 0,
+                    "total_tags_dropped": 0,
+                    "retained_tags": 0,
+                    "ocr_mode": resolved_mode,
+                    "latency_ms": (time.monotonic() - started_at) * 1000.0,
+                },
+                modality,
+            )
+
+        with ocr_thread_sem:
+            clean_ds, raw_res, raw_audits = run_deid_pipeline(
+                ds,
+                key,
+                profile,
+                ocr_engine,
+                strict_full_image=strict_full_image,
+            )
+        result = raw_res.model_copy(update={"hashed_case_id": cid})
+        audits = [rec.model_copy(update={"hashed_case_id": cid}) for rec in raw_audits]
+        diff = _build_diff_summary(ds, clean_ds, key, profile)
+        return (
+            ds,
+            clean_ds,
+            result,
+            audits,
+            {
+                "modality": modality or "UNKNOWN",
+                "private_tags_dropped": int(diff.get("private_tags_dropped", 0)),
+                "total_tags_dropped": int(diff.get("total_tags_dropped", 0)),
+                "retained_tags": int(diff.get("retained_tags", 0)),
+                "ocr_mode": resolved_mode,
+                "latency_ms": (time.monotonic() - started_at) * 1000.0,
+            },
+            modality,
+        )
+
+    @app.post("/deidentify/batch")
+    async def deidentify_batch(
+        request: Request,
+        ocr_mode: OcrMode | None = Query(default=None),  # noqa: B008
+        strict_full_image: bool = Query(default=False),
+    ) -> dict[str, Any]:
+        requested_mode = (
+            ocr_mode if ocr_mode is not None else os.environ.get("MEDDEID_OCR_MODE", "rapidocr")
+        ).strip().lower() or "rapidocr"
+        if requested_mode == "noop" and not noop_allowed:
+            raise HTTPException(status_code=400, detail="noop OCR mode is disabled")
+
+        # Pure in-memory multipart parse (body already capped by _UploadSizeLimitMiddleware).
+        body_bytes = await request.body()
+        if len(body_bytes) > eff_max_batch_upload_bytes:
+            raise HTTPException(status_code=413, detail="Upload exceeds maximum allowed size")
+        try:
+            raw_items = _parse_in_memory_multipart_files(
+                request.headers.get("content-type", ""),
+                body_bytes,
+            )
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid multipart batch upload") from None
+
+        if not raw_items:
+            raise HTTPException(status_code=400, detail="Batch requires at least one file")
+        if len(raw_items) > eff_max_batch_files:
+            raise HTTPException(status_code=400, detail="Batch exceeds maximum file count")
+
+        batch_id = f"batch_{uuid.uuid4().hex[:16]}"
+        try:
+            key = load_project_key()
+        except InvalidProjectKeyError:
+            held = evaluate_quarantine_gate(
+                batch_id,
+                profile,
+                [QuarantineReason.MISSING_OR_INVALID_KEY],
+            )
+            audit = AuditRecord(
+                action="batch_study_gate",
+                tag_category="crypto_key",
+                hashed_case_id=batch_id,
+                outcome=PipelineStatus.QUARANTINE,
+                quarantine_reason=QuarantineReason.MISSING_OR_INVALID_KEY,
+                profile_version=profile_version,
+            )
+            store.put_quarantine(held, [audit])
+            metrics.record(
+                status=PipelineStatus.QUARANTINE,
+                modality="",
+                reasons=held.reasons,
+                ocr_mode="unkeyed",
+                private_tags_dropped=0,
+                latency_ms=0.0,
+            )
+            return {
+                "batch_id": batch_id,
+                "batch_token": None,
+                "profile_version": profile_version,
+                "status": PipelineStatus.QUARANTINE.value,
+                "download_ready": False,
+                "item_count": len(raw_items),
+                "clean_count": 0,
+                "quarantined_count": len(raw_items),
+                "reasons": [r.value for r in held.reasons],
+                "items": [],
+                "linkage_summary": None,
+                "ttl_seconds": ttl_seconds,
+                "banner": DISCLAIMER_BANNER,
+            }
+
+        item_summaries: list[dict[str, Any]] = []
+        clean_pairs: list[tuple[Dataset, Dataset]] = []
+        clean_blobs: list[tuple[str, bytes]] = []
+        all_reasons: list[QuarantineReason] = []
+        all_audits: list[AuditRecord] = []
+        clean_count = 0
+        quarantined_count = 0
+        seen_sop_uids: set[str] = set()
+
+        for idx, raw_bytes in enumerate(raw_items, start=1):
+            filename = f"item_{idx:02d}.dcm"
+            try:
+                orig_ds, clean_ds, res, item_audits, meta, modality = await asyncio.wait_for(
+                    anyio.to_thread.run_sync(
+                        _run_batch_item,
+                        raw_bytes,
+                        key,
+                        ocr_mode,
+                        strict_full_image,
+                    ),
+                    timeout=eff_ocr_timeout_seconds,
+                )
+            except TimeoutError:
+                tid = _new_retrieval_id()
+                res = evaluate_quarantine_gate(
+                    tid,
+                    profile,
+                    [QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR],
+                )
+                item_audits = [
+                    AuditRecord(
+                        action="batch_item_timeout",
+                        tag_category="pixel_ocr",
+                        hashed_case_id=tid,
+                        outcome=PipelineStatus.QUARANTINE,
+                        quarantine_reason=QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR,
+                        profile_version=profile_version,
+                    )
+                ]
+                orig_ds = None
+                clean_ds = None
+                modality = ""
+                meta = {
+                    "modality": "UNKNOWN",
+                    "private_tags_dropped": 0,
+                    "total_tags_dropped": 0,
+                    "retained_tags": 0,
+                    "ocr_mode": "timeout",
+                    "latency_ms": eff_ocr_timeout_seconds * 1000.0,
+                }
+            except Exception:
+                eid = _new_retrieval_id()
+                res = evaluate_quarantine_gate(
+                    eid,
+                    profile,
+                    [QuarantineReason.CORRUPT_INPUT],
+                )
+                item_audits = [
+                    AuditRecord(
+                        action="batch_item_error",
+                        tag_category="pipeline_error",
+                        hashed_case_id=eid,
+                        outcome=PipelineStatus.QUARANTINE,
+                        quarantine_reason=QuarantineReason.CORRUPT_INPUT,
+                        profile_version=profile_version,
+                    )
+                ]
+                orig_ds = None
+                clean_ds = None
+                modality = ""
+                meta = {
+                    "modality": "UNKNOWN",
+                    "private_tags_dropped": 0,
+                    "total_tags_dropped": 0,
+                    "retained_tags": 0,
+                    "ocr_mode": "error",
+                    "latency_ms": 0.0,
+                }
+            # Missing or duplicate SOPInstanceUID inside a study fails closed (no silent overwrite).
+            bad_sop = False
+            if orig_ds is not None:
+                sop_uid = str(orig_ds.get("SOPInstanceUID", "")).strip()
+                if not sop_uid or sop_uid in seen_sop_uids:
+                    bad_sop = True
+                else:
+                    seen_sop_uids.add(sop_uid)
+
+            if bad_sop:
+                res = evaluate_quarantine_gate(
+                    res.hashed_case_id,
+                    profile,
+                    [*res.reasons, QuarantineReason.CORRUPT_INPUT],
+                )
+                clean_ds = None
+
+            safe_mod = _safe_modality_label(str(meta["modality"]))
+            all_audits.extend(item_audits)
+            metrics.record(
+                status=res.status,
+                modality=modality,
+                reasons=res.reasons,
+                ocr_mode=str(meta["ocr_mode"]),
+                private_tags_dropped=int(meta["private_tags_dropped"]),
+                latency_ms=float(meta["latency_ms"]),
+            )
+            item_summaries.append(
+                {
+                    "filename": filename,
+                    "modality": safe_mod,
+                    "status": res.status.value,
+                    "reasons": [r.value for r in res.reasons],
+                    "private_tags_dropped": int(meta["private_tags_dropped"]),
+                    "total_tags_dropped": int(meta["total_tags_dropped"]),
+                    "retained_tags": int(meta["retained_tags"]),
+                }
+            )
+            if res.status is PipelineStatus.CLEAN and orig_ds is not None and clean_ds is not None:
+                clean_count += 1
+                dcm_buf = io.BytesIO()
+                dcmwrite(dcm_buf, clean_ds, enforce_file_format=True)
+                clean_blobs.append((filename, dcm_buf.getvalue()))
+                clean_pairs.append((orig_ds, clean_ds))
+            else:
+                quarantined_count += 1
+                all_reasons.extend(res.reasons)
+
+        # Study-level atomicity: any single member failure quarantines the entire batch (no ZIP).
+        if quarantined_count > 0:
+            batch_result = evaluate_quarantine_gate(batch_id, profile, all_reasons)
+            gate_audit = AuditRecord(
+                action="batch_study_gate",
+                tag_category="study_atomicity",
+                hashed_case_id=batch_id,
+                outcome=PipelineStatus.QUARANTINE,
+                quarantine_reason=batch_result.reasons[0],
+                profile_version=profile_version,
+            )
+            store.put_quarantine(batch_result, [*all_audits, gate_audit])
+            return {
+                "batch_id": batch_id,
+                "batch_token": None,
+                "profile_version": profile_version,
+                "status": PipelineStatus.QUARANTINE.value,
+                "download_ready": False,
+                "item_count": len(raw_items),
+                "clean_count": clean_count,
+                "quarantined_count": quarantined_count,
+                "reasons": [r.value for r in batch_result.reasons],
+                "items": item_summaries,
+                "linkage_summary": None,
+                "ttl_seconds": ttl_seconds,
+                "banner": DISCLAIMER_BANNER,
+            }
+
+        linkage_summary = _compute_linkage_summary(clean_pairs)
+        manifest = {
+            "batch_id": batch_id,
+            "profile_version": profile_version,
+            "status": PipelineStatus.CLEAN.value,
+            "linkage_summary": linkage_summary,
+            "items": item_summaries,
+        }
+        zip_buf = io.BytesIO()
+        with zipfile.ZipFile(zip_buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for member_name, blob in clean_blobs:
+                zf.writestr(member_name, blob)
+            zf.writestr("manifest.json", json.dumps(manifest, indent=2))
+        zip_bytes = zip_buf.getvalue()
+        batch_token = secrets.token_urlsafe(24)
+        clean_gate_audit = AuditRecord(
+            action="batch_study_gate",
+            tag_category="study_atomicity",
+            hashed_case_id=batch_id,
+            outcome=PipelineStatus.CLEAN,
+            profile_version=profile_version,
+        )
+        try:
+            store.put_batch(
+                batch_id,
+                zip_bytes,
+                batch_token,
+                audits=[*all_audits, clean_gate_audit],
+            )
+        except StoreCapacityError:
+            held = evaluate_quarantine_gate(
+                batch_id,
+                profile,
+                [QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR],
+            )
+            cap_audit = AuditRecord(
+                action="batch_capacity_check",
+                tag_category="memory_limit",
+                hashed_case_id=batch_id,
+                outcome=PipelineStatus.QUARANTINE,
+                quarantine_reason=QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR,
+                profile_version=profile_version,
+            )
+            store.put_quarantine(held, [*all_audits, cap_audit])
+            return {
+                "batch_id": batch_id,
+                "batch_token": None,
+                "profile_version": profile_version,
+                "status": PipelineStatus.QUARANTINE.value,
+                "download_ready": False,
+                "item_count": len(raw_items),
+                "clean_count": clean_count,
+                "quarantined_count": quarantined_count,
+                "reasons": [r.value for r in held.reasons],
+                "items": item_summaries,
+                "linkage_summary": None,
+                "ttl_seconds": ttl_seconds,
+                "banner": DISCLAIMER_BANNER,
+            }
+
+        return {
+            "batch_id": batch_id,
+            "batch_token": batch_token,
+            "profile_version": profile_version,
+            "status": PipelineStatus.CLEAN.value,
+            "download_ready": True,
+            "item_count": len(raw_items),
+            "clean_count": clean_count,
+            "quarantined_count": 0,
+            "reasons": [],
+            "items": item_summaries,
+            "linkage_summary": linkage_summary,
+            "ttl_seconds": ttl_seconds,
+            "banner": DISCLAIMER_BANNER,
+        }
+
+    @app.get("/batches/{batch_id}/download.zip")
+    def download_batch_zip(
+        batch_id: str,
+        request: Request,
+    ) -> Response:
+        token = request.headers.get("x-batch-token", "").strip()
+        if not token:
+            raise HTTPException(status_code=404, detail="Batch not found or expired")
+        data = store.get_batch(batch_id, token)
+        if data is None:
+            raise HTTPException(status_code=404, detail="Batch not found or expired")
+        return Response(
+            content=data,
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{batch_id}.zip"'},
+        )
 
     @app.post("/demo/synthetic")
     async def demo_synthetic(

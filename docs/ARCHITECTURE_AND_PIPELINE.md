@@ -55,7 +55,7 @@ flowchart LR
 
 - **Packaging:** One-command `docker-compose.yml` running FastAPI, React/Nginx web platform (`web/`), Celery worker, Redis, MinIO, and PostgreSQL (`ADR-007`).
 - **Public Demo Safety:** Strictly in-memory, 15m TTL, synthetic/redistributable data only.
-- **API Guardrails & Telemetry (`api/app.py`):** Chunked `413` upload cap (`MEDDEID_MAX_UPLOAD_MB=50`), decoded pixel/frame caps, semaphore + timeout via `run_sync`, thread-safe LRU `InMemoryCaseStore` (`64` entries / `256 MB`, active 15m TTL), and aggregate PHI-free `GET /metrics`.
+- **API Guardrails & Telemetry (`api/app.py`):** Pre-multipart `413` upload caps (`50 MB` single, `100 MB` / `16`-file batch), decoded pixel/frame caps, thread-owned semaphore + single-settlement timeout, LRU `InMemoryCaseStore` (`64` / `256 MB`, active 15m TTL reaper), atomic `POST /deidentify/batch` + token-gated `.zip` (`manifest.json` PHI-free, aggregate linkage proof), and `GET /metrics`.
 - **C-STORE Listener (`listener/cstore_server.py`):** Uses `build_ocr_engine_from_env` (forbids `noop`) and `build_audit_sink_from_env` with audit-before-emit.
 
 ### Web Platform Views (`web/`, Nordic Winter Editorial)

@@ -1,7 +1,9 @@
 import type {
+  BatchDeidentifyResponse,
   BenchmarkLatestResponse,
   DeidentifyResponse,
   HealthResponse,
+  MetricsResponse,
   OcrMode,
   QuarantineListResponse,
 } from "./types";
@@ -86,4 +88,50 @@ export async function submitQuarantineReview(
 
 export async function fetchBenchmarkLatest(): Promise<BenchmarkLatestResponse> {
   return parseJson<BenchmarkLatestResponse>(await fetch(`${API_BASE}/benchmark/latest`));
+}
+
+export async function uploadDicomBatch(
+  files: File[],
+  ocrMode: OcrMode,
+  strictFullImage: boolean,
+): Promise<BatchDeidentifyResponse> {
+  const form = new FormData();
+  for (const file of files) {
+    form.append("files", file);
+  }
+  const qs = new URLSearchParams({
+    strict_full_image: String(strictFullImage),
+  });
+  if (ocrMode !== "server_default") {
+    qs.set("ocr_mode", ocrMode);
+  }
+  return parseJson<BatchDeidentifyResponse>(
+    await fetch(`${API_BASE}/deidentify/batch?${qs.toString()}`, {
+      method: "POST",
+      body: form,
+    }),
+  );
+}
+
+export async function downloadBatchZip(batchId: string, batchToken: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/batches/${encodeURIComponent(batchId)}/download.zip`, {
+    method: "GET",
+    headers: { "X-Batch-Token": batchToken },
+  });
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${batchId}.zip`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+export async function fetchMetrics(): Promise<MetricsResponse> {
+  return parseJson<MetricsResponse>(await fetch(`${API_BASE}/metrics`));
 }

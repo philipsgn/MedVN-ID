@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from pydicom import dcmwrite
+from pydicom import dcmread, dcmwrite
 from pydicom.dataset import Dataset, FileMetaDataset
 from pydicom.uid import UID, ExplicitVRLittleEndian
 
@@ -736,3 +736,191 @@ def test_api_bug005_regressions_opacity_timeout_bounds_capacity_and_reaper(
         assert r_ep["status"] == "CLEAN"
         time.sleep(0.25)
         assert len(reap_app.state.case_store._meta) == 0
+
+
+def test_api_batch_atomic_study_zip_linkage_and_token_guard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import datetime as dt
+    import json
+    import zipfile
+
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+
+    from api.app import create_app
+
+    monkeypatch.setenv("MEDDEID_K_PROJECT", TEST_KEY.decode("utf-8"))
+    app = create_app(
+        profile_path=PROFILE_PATH,
+        allow_noop_ocr=True,
+        max_batch_files=3,
+        max_batch_upload_bytes=16_384,
+    )
+    client = TestClient(app)
+
+    # 1. Clean 2-visit batch for the same patient (15-day interval preserved).
+    ds_v1 = _make_dicom("CR")
+    ds_v1.PatientID = "LONG-BATCH-001"
+    ds_v1.StudyDate = "20240110"
+    ds_v1.StudyInstanceUID = UID("1.2.826.0.1.3680043.8.498.85010")
+    ds_v1.SOPInstanceUID = UID("1.2.826.0.1.3680043.8.498.85011")
+
+    ds_v2 = _make_dicom("CR")
+    ds_v2.PatientID = "LONG-BATCH-001"
+    ds_v2.StudyDate = "20240125"
+    ds_v2.StudyInstanceUID = UID("1.2.826.0.1.3680043.8.498.85020")
+    ds_v2.SOPInstanceUID = UID("1.2.826.0.1.3680043.8.498.85021")
+
+    resp = client.post(
+        "/deidentify/batch?ocr_mode=noop",
+        files=[
+            ("files", ("secret_visit1_name.dcm", _to_dcm_bytes(ds_v1), "application/dicom")),
+            ("files", ("secret_visit2_name.dcm", _to_dcm_bytes(ds_v2), "application/dicom")),
+        ],
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "CLEAN"
+    assert body["download_ready"] is True
+    assert body["batch_token"]
+    assert body["linkage_summary"] == {
+        "instance_count": 2,
+        "unique_patients": 1,
+        "unique_studies": 2,
+        "multi_visit_patients": 1,
+        "delta_days_preserved": True,
+    }
+    raw_resp = resp.text
+    for forbidden in ("secret_visit1_name", "LONG-BATCH-001", "20240110", "20240125"):
+        assert forbidden not in raw_resp
+
+    # Wrong, missing, and non-ASCII tokens all return 404 (no oracle / no 422 / no 500).
+    bid = body["batch_id"]
+    assert client.get(f"/batches/{bid}/download.zip").status_code == 404
+    assert (
+        client.get(
+            f"/batches/{bid}/download.zip",
+            headers={"X-Batch-Token": "wrong-token-123"},
+        ).status_code
+        == 404
+    )
+    assert len(app.state.case_store.get_audits(bid)) >= 1
+    assert app.state.case_store.get_batch(bid, "\u00e9") is None
+    assert (
+        client.get(
+            f"/batches/{bid}/download.zip",
+            headers=[(b"x-batch-token", b"\xe9")],
+        ).status_code
+        == 404
+    )
+
+    z_resp = client.get(
+        f"/batches/{bid}/download.zip",
+        headers={"X-Batch-Token": body["batch_token"]},
+    )
+    assert z_resp.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(z_resp.content), "r") as zf:
+        names = sorted(zf.namelist())
+        assert names == ["item_01.dcm", "item_02.dcm", "manifest.json"]
+        manifest_text = zf.read("manifest.json").decode("utf-8")
+        for forbidden in ("secret_visit1_name", "LONG-BATCH-001", "20240110", "20240125"):
+            assert forbidden not in manifest_text
+        manifest = json.loads(manifest_text)
+        assert manifest["linkage_summary"]["delta_days_preserved"] is True
+        c1 = dcmread(io.BytesIO(zf.read("item_01.dcm")))
+        c2 = dcmread(io.BytesIO(zf.read("item_02.dcm")))
+        assert str(c1.PatientID) == str(c2.PatientID)
+        d1 = dt.datetime.strptime(str(c1.StudyDate), "%Y%m%d").date()
+        d2 = dt.datetime.strptime(str(c2.StudyDate), "%Y%m%d").date()
+        assert (d2 - d1).days == 15
+
+    # 2. Study-level atomicity: 1 CR + 1 CT quarantines the ENTIRE batch (no partial ZIP).
+    ds_ct = _make_dicom("CT")
+    ds_ct.SOPInstanceUID = UID("1.2.826.0.1.3680043.8.498.85031")
+    mixed = client.post(
+        "/deidentify/batch?ocr_mode=noop",
+        files=[
+            ("files", ("ok.dcm", _to_dcm_bytes(ds_v1), "application/dicom")),
+            ("files", ("ct_3d.dcm", _to_dcm_bytes(ds_ct), "application/dicom")),
+        ],
+    ).json()
+    assert mixed["status"] == "QUARANTINE"
+    assert mixed["download_ready"] is False
+    assert mixed["batch_token"] is None
+    assert "UNSUPPORTED_MODALITY" in mixed["reasons"]
+    assert mixed["linkage_summary"] is None
+    assert (
+        client.get(f"/batches/{mixed['batch_id']}/download.zip?token=anything123").status_code
+        == 404
+    )
+    assert len(app.state.case_store.get_audits(mixed["batch_id"])) >= 1
+
+    # 3. Duplicate or missing SOPInstanceUID inside one batch fails closed atomically.
+    dup = client.post(
+        "/deidentify/batch?ocr_mode=noop",
+        files=[
+            ("files", ("a.dcm", _to_dcm_bytes(ds_v1), "application/dicom")),
+            ("files", ("b.dcm", _to_dcm_bytes(ds_v1), "application/dicom")),
+        ],
+    ).json()
+    assert dup["status"] == "QUARANTINE"
+    assert dup["download_ready"] is False
+
+    ds_no_sop = _make_dicom("CR")
+    del ds_no_sop["SOPInstanceUID"]
+    no_sop = client.post(
+        "/deidentify/batch?ocr_mode=noop",
+        files=[
+            ("files", ("n1.dcm", _to_dcm_bytes(ds_no_sop), "application/dicom")),
+            ("files", ("n2.dcm", _to_dcm_bytes(ds_no_sop), "application/dicom")),
+        ],
+    ).json()
+    assert no_sop["status"] == "QUARANTINE"
+    assert no_sop["download_ready"] is False
+
+    # 3b. Unrestricted Modality is sanitized; StudyDate=00010101 quarantines cleanly (no 500).
+    ds_mod = _make_dicom("CR")
+    ds_mod.Modality = "SECRET_ID_MOD"
+    ds_mod.SOPInstanceUID = UID("1.2.826.0.1.3680043.8.498.85041")
+    bad_mod = client.post(
+        "/deidentify/batch?ocr_mode=noop",
+        files=[("files", ("m.dcm", _to_dcm_bytes(ds_mod), "application/dicom"))],
+    ).json()
+    assert bad_mod["status"] == "QUARANTINE"
+    assert "SECRET_ID_MOD" not in str(bad_mod)
+
+    ds_old = _make_dicom("CR")
+    ds_old.StudyDate = "00010101"
+    ds_old.SOPInstanceUID = UID("1.2.826.0.1.3680043.8.498.85051")
+    old_resp = client.post(
+        "/deidentify/batch?ocr_mode=noop",
+        files=[("files", ("o.dcm", _to_dcm_bytes(ds_old), "application/dicom"))],
+    )
+    assert old_resp.status_code == 200
+    assert old_resp.json()["status"] == "QUARANTINE"
+
+    # 3c. Single-visit clean batch reports delta_days_preserved = None (not unverified True).
+    one = client.post(
+        "/deidentify/batch?ocr_mode=noop",
+        files=[("files", ("one.dcm", _to_dcm_bytes(ds_v1), "application/dicom"))],
+    ).json()
+    assert one["status"] == "CLEAN"
+    assert one["linkage_summary"]["multi_visit_patients"] == 0
+    assert one["linkage_summary"]["delta_days_preserved"] is None
+
+    # 4. File-count cap (400) and pre-multipart total-byte cap (413).
+    too_many = client.post(
+        "/deidentify/batch?ocr_mode=noop",
+        files=[
+            ("files", (f"f{i}.dcm", _to_dcm_bytes(ds_v1), "application/dicom")) for i in range(4)
+        ],
+    )
+    assert too_many.status_code == 400
+
+    too_big = client.post(
+        "/deidentify/batch?ocr_mode=noop",
+        files=[("files", ("big.dcm", b"x" * 20_000, "application/dicom"))],
+    )
+    assert too_big.status_code == 413

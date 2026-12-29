@@ -194,7 +194,7 @@ def run_deid_pipeline(
         )
         result = evaluate_quarantine_gate(hashed_case_id, profile, reasons)
         return None, result, audits
-    except ValueError:
+    except (ValueError, OverflowError):
         reasons.append(QuarantineReason.CORRUPT_INPUT)
         audits.append(
             _audit(

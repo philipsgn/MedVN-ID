@@ -1,10 +1,13 @@
+import { useEffect, useState } from "react";
 import {
+  Activity,
   ArrowRight,
   Cpu,
   Database,
   FileCheck2,
   HardDrive,
   Lock,
+  RefreshCw,
   ScanEye,
   Server,
   ShieldAlert,
@@ -12,7 +15,8 @@ import {
   Sparkles,
   Workflow,
 } from "lucide-react";
-import type { BenchmarkLatestResponse } from "../types";
+import { fetchMetrics } from "../api";
+import type { BenchmarkLatestResponse, MetricsResponse } from "../types";
 
 interface PipelineModelsViewProps {
   benchmark: BenchmarkLatestResponse | null;
@@ -69,6 +73,20 @@ const INFRA = [
 export function PipelineModelsView({ benchmark, onOpenStudio }: PipelineModelsViewProps) {
   const report = benchmark?.report;
   const pooled = benchmark?.risk_verification?.combined_cxr_2000_spans;
+  const [metrics, setMetrics] = useState<MetricsResponse | null>(null);
+  const [loadingMetrics, setLoadingMetrics] = useState(false);
+
+  const loadMetrics = () => {
+    setLoadingMetrics(true);
+    fetchMetrics()
+      .then(setMetrics)
+      .catch(() => setMetrics(null))
+      .finally(() => setLoadingMetrics(false));
+  };
+
+  useEffect(() => {
+    loadMetrics();
+  }, []);
 
   return (
     <div className="space-y-8">
@@ -200,6 +218,62 @@ export function PipelineModelsView({ benchmark, onOpenStudio }: PipelineModelsVi
             </div>
           </article>
         </div>
+      </section>
+
+      {/* Live PHI-Free Telemetry */}
+      <section className="fg-enter-d3 nw-card rounded-2xl p-5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-[#143D2B]">
+            <Activity className="h-4 w-4 text-[#7C5A14]" />
+            Live PHI-Free Telemetry (/metrics)
+          </div>
+          <button
+            type="button"
+            onClick={loadMetrics}
+            disabled={loadingMetrics}
+            className="cursor-pointer inline-flex items-center gap-1.5 rounded-full border border-[#E2DACB] bg-[#FAF7F2] px-3 py-1 text-[11px] font-mono-tech text-[#143D2B]"
+          >
+            <RefreshCw className={`h-3 w-3 ${loadingMetrics ? "animate-spin" : ""}`} />
+            Refresh
+          </button>
+        </div>
+        {metrics ? (
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs font-mono-tech">
+            <div className="rounded-xl bg-[#FAF7F2] border border-[#E2DACB] p-3">
+              <div className="text-[10px] text-[#4A5D54] uppercase">Processed</div>
+              <div className="text-base font-semibold text-[#141C18] mt-0.5">
+                {metrics.total_processed}
+              </div>
+            </div>
+            <div className="rounded-xl bg-[#FAF7F2] border border-[#E2DACB] p-3">
+              <div className="text-[10px] text-[#4A5D54] uppercase">Clean / Quar.</div>
+              <div className="text-base font-semibold text-[#143D2B] mt-0.5">
+                {metrics.by_status.CLEAN ?? 0} / {metrics.by_status.QUARANTINE ?? 0}
+              </div>
+            </div>
+            <div className="rounded-xl bg-[#FAF7F2] border border-[#E2DACB] p-3">
+              <div className="text-[10px] text-[#4A5D54] uppercase">Latency p50 / p95</div>
+              <div className="text-base font-semibold text-[#141C18] mt-0.5">
+                {metrics.latency_ms.p50.toFixed(0)} / {metrics.latency_ms.p95.toFixed(0)} ms
+              </div>
+            </div>
+            <div className="rounded-xl bg-[#FAF7F2] border border-[#E2DACB] p-3">
+              <div className="text-[10px] text-[#4A5D54] uppercase">Private Dropped</div>
+              <div className="text-base font-semibold text-[#141C18] mt-0.5">
+                {metrics.total_private_tags_dropped}
+              </div>
+            </div>
+            <div className="rounded-xl bg-[#FAF7F2] border border-[#E2DACB] p-3">
+              <div className="text-[10px] text-[#4A5D54] uppercase">Store Active</div>
+              <div className="text-base font-semibold text-[#141C18] mt-0.5">
+                {metrics.store.entries} ({metrics.store.batch_entries ?? 0} zip ·{" "}
+                {(metrics.store.bytes / 1024).toFixed(0)} KB)
+              </div>
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-[#4A5D54]">Telemetry unavailable (start FastAPI backend).</p>
+        )}
       </section>
 
       {/* Data Engineering Infrastructure Strip */}

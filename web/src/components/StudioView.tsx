@@ -1,4 +1,4 @@
-import { type ChangeEvent, type DragEvent, useState } from "react";
+import { type ChangeEvent, type DragEvent, useRef, useState } from "react";
 import {
   Binary,
   CalendarClock,
@@ -21,9 +21,16 @@ import {
   Tags,
   UploadCloud,
 } from "lucide-react";
-import { getDownloadUrl, getPreviewUrl, runSyntheticDemo, uploadDicom } from "../api";
+import {
+  downloadBatchZip,
+  getDownloadUrl,
+  getPreviewUrl,
+  runSyntheticDemo,
+  uploadDicom,
+  uploadDicomBatch,
+} from "../api";
 import { HeroGlassPlate } from "./HeroGlassPlate";
-import type { DeidentifyResponse, OcrMode } from "../types";
+import type { BatchDeidentifyResponse, DeidentifyResponse, OcrMode } from "../types";
 
 interface StudioViewProps {
   onCaseProcessed: () => void;
@@ -35,52 +42,79 @@ export function StudioView({ onCaseProcessed }: StudioViewProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<DeidentifyResponse | null>(null);
+  const [batchResult, setBatchResult] = useState<BatchDeidentifyResponse | null>(null);
   const [splitPct, setSplitPct] = useState(50);
   const [dragActive, setDragActive] = useState(false);
+  const reqSeqRef = useRef(0);
 
-  const handleFile = async (file: File) => {
+  const handleFiles = async (files: File[]) => {
+    if (files.length === 0) return;
+    const seq = ++reqSeqRef.current;
     setBusy(true);
     setError(null);
+    setResult(null);
+    setBatchResult(null);
     try {
-      const res = await uploadDicom(file, ocrMode, strictFullImage);
-      setResult(res);
-      setSplitPct(50);
+      if (files.length === 1) {
+        const res = await uploadDicom(files[0], ocrMode, strictFullImage);
+        if (seq !== reqSeqRef.current) return;
+        setResult(res);
+        setSplitPct(50);
+      } else {
+        const res = await uploadDicomBatch(files, ocrMode, strictFullImage);
+        if (seq !== reqSeqRef.current) return;
+        setBatchResult(res);
+      }
       onCaseProcessed();
     } catch (err) {
+      if (seq !== reqSeqRef.current) return;
+      setResult(null);
+      setBatchResult(null);
       setError(err instanceof Error ? err.message : "Upload failed");
     } finally {
-      setBusy(false);
+      if (seq === reqSeqRef.current) {
+        setBusy(false);
+      }
     }
   };
 
   const handleSyntheticDemo = async () => {
+    const seq = ++reqSeqRef.current;
     setBusy(true);
     setError(null);
+    setResult(null);
+    setBatchResult(null);
     try {
       const res = await runSyntheticDemo(ocrMode, strictFullImage);
+      if (seq !== reqSeqRef.current) return;
       setResult(res);
       setSplitPct(50);
       onCaseProcessed();
     } catch (err) {
+      if (seq !== reqSeqRef.current) return;
+      setResult(null);
+      setBatchResult(null);
       setError(err instanceof Error ? err.message : "Synthetic demo failed");
     } finally {
-      setBusy(false);
+      if (seq === reqSeqRef.current) {
+        setBusy(false);
+      }
     }
   };
 
   const onDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setDragActive(false);
-    const file = event.dataTransfer.files?.[0];
-    if (file) {
-      void handleFile(file);
+    const files = Array.from(event.dataTransfer.files ?? []);
+    if (files.length > 0) {
+      void handleFiles(files);
     }
   };
 
   const onFileInput = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (file) {
-      void handleFile(file);
+    const files = Array.from(event.target.files ?? []);
+    if (files.length > 0) {
+      void handleFiles(files);
     }
     event.target.value = "";
   };
@@ -146,10 +180,10 @@ export function StudioView({ onCaseProcessed }: StudioViewProps) {
             </div>
             <div>
               <p className="font-editorial text-2xl font-medium text-[#141C18] leading-tight">
-                Drop .dcm file
+                Drop .dcm file(s)
               </p>
               <p className="text-xs text-[#52635B] font-mono-tech mt-0.5">
-                CR · DX · US · XA · RF · MG
+                Single preview or multi-file atomic study batch (.zip)
               </p>
             </div>
           </div>
@@ -157,7 +191,13 @@ export function StudioView({ onCaseProcessed }: StudioViewProps) {
           <label className="cursor-pointer fg-press min-h-[42px] inline-flex items-center gap-2 rounded-full bg-[#143D2B] hover:bg-[#1E563D] px-5 text-xs font-medium text-[#FAF7F2] shrink-0 focus-within:ring-2 focus-within:ring-[#143D2B] focus-within:ring-offset-2">
             <FolderOpen className="h-4 w-4 text-[#E5C170]" strokeWidth={1.6} />
             Browse
-            <input type="file" accept=".dcm,.dicom" onChange={onFileInput} className="sr-only" />
+            <input
+              type="file"
+              accept=".dcm,.dicom"
+              multiple
+              onChange={onFileInput}
+              className="sr-only"
+            />
           </label>
         </div>
 
@@ -363,6 +403,117 @@ export function StudioView({ onCaseProcessed }: StudioViewProps) {
               </a>
             )}
           </aside>
+        </section>
+      )}
+
+      {batchResult && (
+        <section className="fg-enter-d2 nw-glass rounded-3xl p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#143D2B]/10 pb-4">
+            <div>
+              <h2 className="font-editorial text-2xl font-medium text-[#141C18]">
+                Study Batch &amp; Linkage Proof
+              </h2>
+              <p className="text-xs font-mono-tech text-[#52635B] mt-0.5">
+                {batchResult.batch_id} · {batchResult.item_count} instances · atomic study gate
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              {batchResult.status === "CLEAN" ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#143D2B]/12 border border-[#143D2B]/25 px-3 py-1 text-xs font-mono-tech text-[#143D2B]">
+                  <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.6} />
+                  CLEAN ({batchResult.clean_count}/{batchResult.item_count})
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#9E1B32]/12 border border-[#9E1B32]/30 px-3 py-1 text-xs font-mono-tech text-[#7F1528]">
+                  <ShieldAlert className="h-3.5 w-3.5" strokeWidth={1.6} />
+                  QUARANTINE (no partial ZIP)
+                </span>
+              )}
+              {batchResult.download_ready && batchResult.batch_token && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!batchResult.batch_token) return;
+                    void downloadBatchZip(batchResult.batch_id, batchResult.batch_token).catch(
+                      (err: unknown) => {
+                        setError(err instanceof Error ? err.message : "Download failed");
+                      },
+                    );
+                  }}
+                  className="cursor-pointer fg-press min-h-[40px] inline-flex items-center gap-2 rounded-full bg-[#143D2B] hover:bg-[#1E563D] px-4 text-xs font-medium text-[#FAF7F2]"
+                >
+                  <Download className="h-4 w-4 text-[#E5C170]" strokeWidth={1.6} />
+                  Download Study (.zip)
+                </button>
+              )}
+            </div>
+          </div>
+
+          {batchResult.linkage_summary && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div className="rounded-2xl bg-white/70 border border-[#143D2B]/10 p-3">
+                <div className="text-[10px] uppercase tracking-wider text-[#52635B]">Instances</div>
+                <div className="font-mono-tech text-lg font-semibold text-[#141C18]">
+                  {batchResult.linkage_summary.instance_count}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-white/70 border border-[#143D2B]/10 p-3">
+                <div className="text-[10px] uppercase tracking-wider text-[#52635B]">
+                  Unique Patients
+                </div>
+                <div className="font-mono-tech text-lg font-semibold text-[#141C18]">
+                  {batchResult.linkage_summary.unique_patients}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-white/70 border border-[#143D2B]/10 p-3">
+                <div className="text-[10px] uppercase tracking-wider text-[#52635B]">
+                  Multi-Visit
+                </div>
+                <div className="font-mono-tech text-lg font-semibold text-[#141C18]">
+                  {batchResult.linkage_summary.multi_visit_patients}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-white/70 border border-[#143D2B]/10 p-3">
+                <div className="text-[10px] uppercase tracking-wider text-[#52635B]">
+                  Δ Days Preserved
+                </div>
+                <div className="font-mono-tech text-lg font-semibold text-[#143D2B]">
+                  {batchResult.linkage_summary.delta_days_preserved === null
+                    ? "N/A"
+                    : batchResult.linkage_summary.delta_days_preserved
+                      ? "YES"
+                      : "NO"}
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs font-mono-tech">
+              <thead>
+                <tr className="border-b border-[#143D2B]/10 text-[#52635B]">
+                  <th className="py-2 pr-3">Generated File</th>
+                  <th className="py-2 pr-3">Modality</th>
+                  <th className="py-2 pr-3">Status</th>
+                  <th className="py-2 pr-3">Private Stripped</th>
+                  <th className="py-2">Reasons</th>
+                </tr>
+              </thead>
+              <tbody>
+                {batchResult.items.map((item) => (
+                  <tr key={item.filename} className="border-b border-[#143D2B]/[0.06]">
+                    <td className="py-2 pr-3 text-[#141C18]">{item.filename}</td>
+                    <td className="py-2 pr-3 text-[#52635B]">{item.modality}</td>
+                    <td className="py-2 pr-3">{item.status}</td>
+                    <td className="py-2 pr-3">{item.private_tags_dropped}</td>
+                    <td className="py-2 text-[#7F1528]">
+                      {item.reasons.length > 0 ? item.reasons.join(", ") : "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
       )}
     </div>

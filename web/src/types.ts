@@ -31,6 +31,7 @@ export interface DiffSummary {
 
 export interface DeidentifyResponse {
   hashed_case_id: string;
+  study_group_id?: string | null;
   profile_version: string;
   status: "CLEAN" | "QUARANTINE";
   reasons: string[];
@@ -38,6 +39,66 @@ export interface DeidentifyResponse {
   diff_summary: DiffSummary | null;
   ttl_seconds: number;
   banner: string;
+}
+
+export interface BatchItemSummary {
+  filename: string;
+  modality: string;
+  status: "CLEAN" | "QUARANTINE";
+  reasons: string[];
+  private_tags_dropped: number;
+  total_tags_dropped: number;
+  retained_tags: number;
+}
+
+export interface LinkageSummary {
+  instance_count: number;
+  unique_patients: number;
+  unique_studies: number;
+  multi_visit_patients: number;
+  delta_days_preserved: boolean | null;
+}
+
+export interface BatchDeidentifyResponse {
+  batch_id: string;
+  batch_token: string | null;
+  profile_version: string;
+  status: "CLEAN" | "QUARANTINE";
+  download_ready: boolean;
+  item_count: number;
+  clean_count: number;
+  quarantined_count: number;
+  reasons: string[];
+  items: BatchItemSummary[];
+  linkage_summary: LinkageSummary | null;
+  ttl_seconds: number;
+  banner: string;
+}
+
+export interface MetricsResponse {
+  total_processed: number;
+  by_status: Record<string, number>;
+  by_modality: Record<string, number>;
+  by_quarantine_reason: Record<string, number>;
+  by_ocr_mode: Record<string, number>;
+  total_private_tags_dropped: number;
+  latency_ms: {
+    samples: number;
+    p50: number;
+    p95: number;
+    max: number;
+  };
+  store: {
+    entries: number;
+    bytes: number;
+    max_entries: number;
+    max_total_bytes: number;
+    clean_entries: number;
+    quarantine_entries: number;
+    batch_entries?: number;
+  };
+  ttl_seconds: number;
+  in_memory_only: boolean;
 }
 
 export interface QuarantineItem {

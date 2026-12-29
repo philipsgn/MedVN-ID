@@ -13,6 +13,7 @@ Every bug fix **must** follow `.agents/workflows/03-fix-bug-and-sync-docs.md`: a
 | `BUG-003` | 2026-12-26 | High | ML / Benchmarks / API / Infra | Overridable `max_tuning_cxrs` cap, overlapping train/eval sizes & contrasts, weak cluster validation, corrupt ONNX `/health`, `assert`-based smoke verifier | `tests/test_ml_onnx_detector.py`, `tests/test_service_listener.py`, `tests/test_smoke_e2e.py` | Fixed |
 | `BUG-004` | 2026-12-29 | High | Benchmarks / API / Stage 3 / Docs | Tuning/eval overlap, `>= 85%` proxy drift, unhashed ONNX pooling, `/health` conf, `0.25` default, claim/CI gaps | `tests/test_benchmarks.py`, `tests/test_ml_onnx_detector.py`, `tests/test_service_listener.py` | Fixed |
 | `BUG-005` | 2026-12-29 | Critical | Stage 3 / Core / API / Worker / CLI | Timeout race, pre-multipart `413`, multi-frame pixel cap, `auto` missing-weights/modality, audit cap, active TTL, opaque IDs, `NumberOfFrames=""` `500` | `tests/test_service_listener.py`, `tests/test_ml_onnx_detector.py`, `tests/test_worker_pg_audit.py` | Fixed |
+| `BUG-006` | 2026-12-29 | Critical | API / Web / Stage 2 | Missing-SOP batch dup, missing clean-batch audits, raw `Modality` echo, URL token, ZIP self-evict, `OverflowError` `500`, disk multipart spool, `delta_days` `N/A`, UI race | `tests/test_service_listener.py::test_api_batch_atomic_study_zip_linkage_and_token_guard` | Fixed |
 
 ---
 
@@ -56,10 +57,18 @@ Format each entry under **Detailed Entries** with: `Date`, `Severity` (`Critical
 - **Regression Test:** `tests/test_benchmarks.py`, `tests/test_ml_onnx_detector.py`, `tests/test_service_listener.py`
 - **Docs Synced:** `README.md`, `ml/README.md`, `CHANGELOG.md`, `docs/BENCHMARK_PROTOCOL.md`, `docs/BENCHMARK_RESULTS.md`, `docs/CHECKLIST.md`, `docs/BUG_LOG.md`
 
-### BUG-005: Fix Track 1 timeout race, pre-multipart `413`, bounds, `auto` routing, store/IDs
+### BUG-005: Fix Track 1 timeout race, `413`, bounds, `auto` routing, store/IDs
 - **Date:** 2026-12-29 | **Severity:** Critical | **Stage:** Stage 3 / Core / API / Worker / CLI
-- **Symptom:** Codex Track-1 found: (1) timed-out OCR wrote `CLEAN` after `QUARANTINE` & freed semaphore early; (2) `413` ran post-multipart; (3) pixel cap ignored multi-frame/actual decoded array; (4) `auto` fell back on missing ONNX; (5) worker/CLI omitted `modality`; (6) audits excluded from LRU bytes; (7) passive-only TTL; (8) repeated SOPs & `case_unkeyed` collided; (9) oversized store entry wiped store & returned `CLEAN`; (10) `NumberOfFrames=""` caused `500`; (11) empty audits on missing-key/corrupt.
-- **Root Cause:** Missing ASGI guard, thread-owned semaphore/settle gate, modality header peek, per-case audit accounting, capacity check, active reaper, and opaque API retrieval IDs.
-- **Fix Summary:** Added `_UploadSizeLimitMiddleware`, `threading.Semaphore` + single-settlement `state_lock`/`state["response"]` gate, `_safe_dicom_int` + early decode-error quarantine + array bounds check, unified fail-closed `auto` missing-weights + worker/CLI modality-first init, `_case_audits` + review-first shedding + oversized-quarantine guard + lifespan TTL reaper, opaque `retrieval_id` + `study_group_id`, empty `docker-compose.yml` default `MEDDEID_ONNX_MODEL_PATH`, and Stage 6 audits on missing-key/corrupt.
-- **Regression Test:** `tests/test_service_listener.py::test_api_bug005_regressions_opacity_timeout_bounds_capacity_and_reaper`, `tests/test_ml_onnx_detector.py::test_modality_aware_ocr_router_keeps_non_cxr_on_rapidocr`, `tests/test_worker_pg_audit.py::test_execute_deid_job_auto_routes_us_to_rapidocr`
+- **Symptom:** Timeout race, post-multipart `413`, spoofed multi-frame bounds, `auto` fallback on missing ONNX, missing worker/CLI modality, unaudited LRU, passive TTL, SOP/`case_unkeyed` collisions, oversized store wipe, `NumberOfFrames=""` `500`, empty error audits.
+- **Root Cause:** Missing ASGI guard, thread settle gate, modality peek, per-case audit cap, active reaper, and opaque API retrieval IDs.
+- **Fix Summary:** `_UploadSizeLimitMiddleware`, `threading.Semaphore` + single-settlement `state_lock`/`state["response"]`, `_safe_dicom_int` + decode quarantine + array bounds, fail-closed `auto` + worker/CLI modality-first init, `_case_audits` + review-first shedding + lifespan reaper, opaque IDs + `study_group_id`, empty compose ONNX default, error audits.
+- **Regression Test:** `tests/test_service_listener.py`, `tests/test_ml_onnx_detector.py`, `tests/test_worker_pg_audit.py`
 - **Docs Synced:** `docs/BUG_LOG.md`, `docs/CHECKLIST.md`, `CHANGELOG.md`
+
+### BUG-006: Close Track 2 atomic-batch, token, memory-parse, and UI race defects
+- **Date:** 2026-12-29 | **Severity:** Critical | **Stage:** API / Web / Stage 2
+- **Symptom:** Missing-SOP dup bypass, missing clean-batch audits, raw `Modality` echo, URL token, ZIP self-evict, `OverflowError` `500`, disk multipart spool, `422`/`500` bad tokens, unverified `delta_days=True`, double `max_entries`, UI race.
+- **Root Cause:** Incomplete batch fail-closed checks, disk-backed `UploadFile`, URL token, split entry caps.
+- **Fix Summary:** Reject missing/dup SOPs; `_batch_audits`; allowlist `Modality`; `X-Batch-Token` (`404` UTF-8 compare); `protect_batch_id` + unified `max_entries`; catch `OverflowError`/`Exception`; in-memory `BytesParser`; `delta_days_preserved=None`; UI seq guard.
+- **Regression Test:** `tests/test_service_listener.py::test_api_batch_atomic_study_zip_linkage_and_token_guard`
+- **Docs Synced:** `docs/BUG_LOG.md`, `docs/ARCHITECTURE_AND_PIPELINE.md`, `docs/CHECKLIST.md`, `CHANGELOG.md`
