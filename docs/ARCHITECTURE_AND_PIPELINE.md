@@ -55,7 +55,8 @@ flowchart LR
 
 - **Packaging:** One-command `docker-compose.yml` running FastAPI, React/Nginx web platform (`web/`), Celery worker, Redis, MinIO, and PostgreSQL (`ADR-007`).
 - **Public Demo Safety:** Strictly in-memory, 15m TTL, synthetic/redistributable data only.
-- **API Guardrails & Telemetry (`api/app.py`):** Pre-multipart `413` upload caps (`50 MB` single, `100 MB` / `16`-file batch), decoded pixel/frame caps, thread-owned semaphore + single-settlement timeout, LRU `InMemoryCaseStore` (`64` / `256 MB`, active 15m TTL reaper), atomic `POST /deidentify/batch` + token-gated `.zip` (`manifest.json` PHI-free, aggregate linkage proof), and `GET /metrics`.
+- **API Guardrails & Telemetry (`api/app.py`):** Pre-multipart `413` caps (`50 MB` / `100 MB` `16`-file batch), pixel/frame caps, semaphore + single-settlement timeout, LRU `InMemoryCaseStore` (`64` / `256 MB`, 15m TTL reaper), atomic `/deidentify/batch` + token-gated `.zip`, `GET /metrics`, `persistence_mode` boundary (`memory`=`403`; `postgres` requires MinIO or `MEDDEID_ALLOW_LOCAL_STORAGE=1`, single-process SHA-256 `Idempotency-Key` `409`, strict regex `AsyncResult`).
+- **Storage & Async Worker (`src/meddeid_vn/storage.py`, `audit.py`, `worker/tasks.py`):** Isolated `raw`/`clean`/`quarantine` zones (`LocalStorageSink` symlink/root/temp guards, `MinioStorageSink` `secure=True` default + `max_bytes`), `PostgresQuarantineStore` (`LIMIT`, allowlisted `resolve()`, preserves resolved history), and `execute_deid_object_job` (audit-before-emit, `require_postgres`, `raw_deleted`/`quarantine_persisted` tracking, blocks env `noop`).
 - **C-STORE Listener (`listener/cstore_server.py`):** Uses `build_ocr_engine_from_env` (forbids `noop`) and `build_audit_sink_from_env` with audit-before-emit.
 
 ### Web Platform Views (`web/`, Nordic Winter Editorial)

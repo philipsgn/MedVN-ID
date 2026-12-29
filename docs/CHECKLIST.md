@@ -41,7 +41,7 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 - [x] `src/meddeid_vn/pixel.py` — ROI detection (US `0018,6011`, CXR border/strict), Vietnamese PHI regex + pluggable `OcrEngine`/lazy `RapidOcrAdapter`, safe-mode redaction, 2nd-pass OCR verification
 - [x] `src/meddeid_vn/validate.py` — In-memory `dcmwrite`/`dcmread` round-trip, pixel shape/dtype, photometric, transfer syntax, markers & optional `dciodvfy` hook
 - [x] `src/meddeid_vn/quarantine.py` — Fail-closed decision gate, 2D modality guard, and end-to-end Stages 1–5 orchestrator (DB review queue persistence pending)
-- [x] `src/meddeid_vn/audit.py` — PHI-free `AuditSink` / `JsonlAuditSink` / `PostgresAuditSink`, `build_audit_sink_from_env`, fail-closed `process_dicom_file`, and batch summary exporter
+- [x] `src/meddeid_vn/audit.py` + `storage.py` — PHI-free `AuditSink` (`Jsonl`/`Postgres`, `require_postgres`), `PostgresQuarantineStore` (`LIMIT`, allowlisted `resolve()`), isolated `raw`/`clean`/`quarantine` `StorageSink` (`Local`/`MinIO`, `secure=True`, `max_bytes`, symlink guards)
 - [x] `src/meddeid_vn/cli.py` — Batch CLI (`check-profile`, `run --ocr {rapidocr,hybrid_onnx,noop}`)
 - [x] `listener/` — `pynetdicom` C-STORE receiver, fail-closed Stages 1–6 audit-before-emit, hashed filenames (`listener/cstore_server.py`)
 - [x] `api/` — FastAPI backend (CORS, in-memory 15-min TTL, PNG previews, `/demo/synthetic`, quarantine review, benchmark + risk JSON)
@@ -49,7 +49,7 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 - [x] `ml/` — Optional Kaggle GPU T4 YOLOv8n burn-in detector trainer + `OnnxBurnInDetector` / `HybridBurnInOcrEngine` (`ADR-008`; v2 trained & held-out v4 benchmarked, keep `v3` for `US`)
 - [x] `worker/` — Celery + Redis async queue tasks (`worker/tasks.py`, JSON-only, fail-closed)
 - [x] `benchmarks/` — Clopper-Pearson 95% CI metrics, disjoint Vietnamese synthetic burn-in (non-overlapping slots), real `dicom-anonymizer`/`deid` runners, IDC ultrasound fetcher, full 200-DICOM + 1,000-span runner (`docs/BENCHMARK_RESULTS.md`)
-- [x] `tests/` — Core unit & integration tests (78 synthetic + public DICOM tests: foundation, HMAC/UID/date-shift, whitelist, pixel ROI/border-canvas/ONNX-hybrid/multi-frame, real `RapidOCR`, validation, fail-closed quarantine, baselines, FastAPI TTL/CORS/previews/demo/batch-zip, C-STORE, Celery worker, `PostgresAuditSink`, YOLO dataset builder, Docker E2E smoke verifier, TCIA 2D E2E evaluator)
+- [x] `tests/` — Core unit & integration tests (84 synthetic + public DICOM tests: foundation, crypto, whitelist, pixel/OCR/ONNX, validation, quarantine, baselines, FastAPI/batch/jobs, C-STORE, worker, PG audit/quarantine, isolated storage, smoke verifier, TCIA 2D E2E)
 - [x] `Dockerfile`, `web/Dockerfile`, `docker-compose.yml` (one-command stack: API, web Nginx SPA, worker, Redis, MinIO, PostgreSQL; `docker compose config --quiet` passed; live `docker compose up` deferred until release)
 - [x] `.github/workflows/ci.yml` — Automated pytest, ruff, mypy, and `< 8 KB` doc checks
 

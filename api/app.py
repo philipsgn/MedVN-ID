@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import hashlib
 import hmac
 import io
 import json
 import math
 import os
+import re
 import secrets
 import threading
 import time
@@ -48,6 +50,7 @@ from meddeid_vn.pixel import (
     build_ocr_engine_from_env,
 )
 from meddeid_vn.quarantine import evaluate_quarantine_gate, run_deid_pipeline
+from meddeid_vn.storage import StorageSink, StorageWriteError, build_storage_sink_from_env
 
 DEFAULT_TTL_SECONDS = 900
 DEFAULT_MAX_UPLOAD_MB = 50
@@ -55,12 +58,14 @@ DEFAULT_MAX_BATCH_FILES = 16
 DEFAULT_MAX_BATCH_UPLOAD_MB = 100
 DEFAULT_MAX_STORE_ENTRIES = 64
 DEFAULT_MAX_STORE_MB = 256
+DEFAULT_MAX_JOB_RECORDS = 256
 DEFAULT_MAX_DECODED_PIXELS = 25_000_000
 DEFAULT_MAX_DECODED_FRAMES = 256
 DEFAULT_MAX_CONCURRENT_OCR = 2
 DEFAULT_OCR_TIMEOUT_SECONDS = 120.0
 UPLOAD_CHUNK_BYTES = 65_536
 DEFAULT_PROFILE_PATH = Path("profiles/vn_strict_v1.yaml")
+DEFAULT_STORAGE_ROOT = Path("data/storage")
 DEFAULT_BENCHMARK_JSON = Path("data/output/benchmarks/latest_report.json")
 DEFAULT_RISK_JSON = Path("data/output/benchmarks/risk_verification.json")
 DEFAULT_TCIA_2D_JSON = Path("data/output/benchmarks/tcia_2d_e2e.json")
@@ -143,6 +148,7 @@ class _UploadSizeLimitMiddleware:
         self._app = app
         self._limits = {
             "/deidentify": max(1, max_upload_bytes),
+            "/jobs/deidentify": max(1, max_upload_bytes),
             "/deidentify/batch": max(
                 1,
                 max_batch_upload_bytes if max_batch_upload_bytes is not None else max_upload_bytes,
@@ -700,7 +706,12 @@ def _safe_modality_label(modality: str) -> str:
     return "UNKNOWN" if not norm else "OTHER"
 
 
-def _parse_in_memory_multipart_files(content_type: str, body: bytes) -> list[bytes]:
+def _parse_in_memory_multipart_files(
+    content_type: str,
+    body: bytes,
+    *,
+    field_name: str = "files",
+) -> list[bytes]:
     """Parse multipart/form-data file parts purely in memory (zero disk spooling)."""
     if "multipart/form-data" not in content_type.lower():
         raise ValueError("Expected multipart/form-data content type")
@@ -712,7 +723,7 @@ def _parse_in_memory_multipart_files(content_type: str, body: bytes) -> list[byt
     for part in msg.iter_parts():
         if part.get_content_disposition() != "form-data":
             continue
-        if part.get_param("name", header="content-disposition") != "files":
+        if part.get_param("name", header="content-disposition") != field_name:
             continue
         payload = part.get_payload(decode=True)
         if isinstance(payload, bytes):
@@ -788,7 +799,34 @@ def create_app(
     max_decoded_frames: int | None = None,
     max_concurrent_ocr: int | None = None,
     ocr_timeout_seconds: float | None = None,
+    persistence_mode: Literal["memory", "postgres"] | None = None,
+    storage_sink: StorageSink | None = None,
+    job_dispatcher: Callable[..., dict[str, Any]] | None = None,
 ) -> FastAPI:
+    raw_pm = (
+        persistence_mode
+        if persistence_mode is not None
+        else (os.environ.get("MEDDEID_PERSISTENCE_MODE", "memory").strip().lower() or "memory")
+    )
+    if raw_pm not in {"memory", "postgres"}:
+        raise ValueError("MEDDEID_PERSISTENCE_MODE must be 'memory' or 'postgres'")
+    eff_persistence_mode: Literal["memory", "postgres"] = (
+        "postgres" if raw_pm == "postgres" else "memory"
+    )
+    eff_storage_sink: StorageSink | None = storage_sink
+    if eff_storage_sink is None and eff_persistence_mode == "postgres":
+        has_minio = bool(os.environ.get("MEDDEID_MINIO_ENDPOINT", "").strip())
+        allow_local = os.environ.get("MEDDEID_ALLOW_LOCAL_STORAGE", "").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+        }
+        if has_minio or allow_local:
+            eff_storage_sink = build_storage_sink_from_env(DEFAULT_STORAGE_ROOT)
+    jobs_lock = threading.Lock()
+    jobs_by_id: OrderedDict[str, dict[str, Any]] = OrderedDict()
+    jobs_by_idempotency: dict[str, tuple[str, str]] = {}
+    jobs_inflight_idem: set[str] = set()
     eff_max_upload_bytes = (
         max(1, max_upload_bytes)
         if max_upload_bytes is not None
@@ -1353,7 +1391,9 @@ def create_app(
             "profile_version": profile_version,
             "ocr_engine_mode": _default_ocr_mode(),
             "ttl_seconds": ttl_seconds,
-            "in_memory_only": True,
+            "persistence_mode": eff_persistence_mode,
+            "shared_storage_configured": eff_storage_sink is not None,
+            "in_memory_only": eff_persistence_mode == "memory",
             "banner": DISCLAIMER_BANNER,
         }
 
@@ -1372,7 +1412,8 @@ def create_app(
                 "ocr_timeout_seconds": eff_ocr_timeout_seconds,
             },
             "ttl_seconds": ttl_seconds,
-            "in_memory_only": True,
+            "persistence_mode": eff_persistence_mode,
+            "in_memory_only": eff_persistence_mode == "memory",
         }
 
     @app.post("/deidentify")
@@ -1965,6 +2006,250 @@ def create_app(
             media_type="application/zip",
             headers={"Content-Disposition": f'attachment; filename="{batch_id}.zip"'},
         )
+
+    def _default_job_dispatcher(
+        *,
+        raw_object_key: str,
+        ocr_mode: OcrMode | None,
+        strict_full_image: bool,
+    ) -> dict[str, Any]:
+        from worker.tasks import deidentify_object_task
+
+        async_res = deidentify_object_task.delay(
+            raw_object_key=raw_object_key,
+            profile_path=str(profile_path),
+            ocr_mode=ocr_mode,
+            strict_full_image=strict_full_image,
+        )
+        return {"task_id": str(async_res.id)}
+
+    _safe_case_id_re = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+    _safe_profile_ver_re = re.compile(r"^[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+$")
+    _safe_task_id_re = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
+
+    def _sanitize_job_result(raw: dict[str, Any]) -> dict[str, Any] | None:
+        if "hashed_case_id" not in raw or "status" not in raw:
+            return None
+        raw_cid = str(raw["hashed_case_id"])
+        raw_pv = str(raw.get("profile_version", profile_version))
+        if not _safe_case_id_re.fullmatch(raw_cid) or not _safe_profile_ver_re.fullmatch(raw_pv):
+            return None
+        candidate = {
+            "hashed_case_id": raw_cid,
+            "profile_version": raw_pv,
+            "status": raw["status"],
+            "reasons": raw.get("reasons", []),
+        }
+        try:
+            validated = PipelineResult.model_validate(candidate)
+        except Exception:
+            return None
+        cleaned = dict(validated.model_dump(mode="json"))
+        for flag in ("raw_deleted", "quarantine_persisted"):
+            if isinstance(raw.get(flag), bool):
+                cleaned[flag] = raw[flag]
+        return cleaned
+
+    def _sanitize_task_id(raw_value: Any) -> str | None:
+        if raw_value is None:
+            return None
+        candidate = str(raw_value).strip()
+        return candidate if _safe_task_id_re.fullmatch(candidate) else None
+
+    def _validate_idempotency_key(raw: str) -> str | None:
+        key = raw.strip()
+        if not key:
+            return None
+        if len(key) > 128 or not all(33 <= ord(ch) <= 126 for ch in key):
+            raise HTTPException(status_code=400, detail="Invalid Idempotency-Key header")
+        return key
+
+    @app.post("/jobs/deidentify")
+    async def submit_deid_job(
+        request: Request,
+        ocr_mode: OcrMode | None = Query(default=None),  # noqa: B008
+        strict_full_image: bool = Query(default=False),
+    ) -> dict[str, Any]:
+        if eff_persistence_mode != "postgres":
+            raise HTTPException(
+                status_code=403,
+                detail="Async persistent jobs are disabled in in-memory demo mode",
+            )
+        if eff_storage_sink is None:
+            raise HTTPException(
+                status_code=503,
+                detail="Shared object storage (MinIO) is not configured for async jobs",
+            )
+        env_ocr_mode = os.environ.get("MEDDEID_OCR_MODE", "").strip().lower()
+        effective_mode = ocr_mode if ocr_mode is not None else _default_ocr_mode()
+        if (
+            ocr_mode == "noop"
+            or (ocr_mode is None and env_ocr_mode == "noop")
+            or effective_mode in {"noop", "noop_disabled"}
+        ) and not noop_allowed:
+            raise HTTPException(
+                status_code=400,
+                detail="ocr_mode=noop is disabled unless MEDDEID_ALLOW_NOOP_OCR=1",
+            )
+        idem_key = _validate_idempotency_key(request.headers.get("idempotency-key", ""))
+
+        body = await request.body()
+        if len(body) > eff_max_upload_bytes:
+            raise HTTPException(status_code=413, detail="Upload exceeds maximum allowed size")
+        content_type = request.headers.get("content-type", "")
+        try:
+            raw_items = _parse_in_memory_multipart_files(
+                content_type,
+                body,
+                field_name="file",
+            )
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid multipart upload") from None
+        if len(raw_items) != 1:
+            raise HTTPException(
+                status_code=400,
+                detail="Expected exactly one DICOM file in multipart upload",
+            )
+        raw_bytes = raw_items[0]
+        if not raw_bytes:
+            raise HTTPException(status_code=400, detail="Uploaded file is empty")
+        if len(raw_bytes) > eff_max_upload_bytes:
+            raise HTTPException(status_code=413, detail="Upload exceeds maximum allowed size")
+
+        raw_bytes_sha256 = hashlib.sha256(raw_bytes).hexdigest()
+        req_fingerprint = hashlib.sha256(
+            f"{raw_bytes_sha256}|{ocr_mode or ''}|{int(strict_full_image)}".encode()
+        ).hexdigest()
+        reserved_idem = False
+        if idem_key is not None:
+            with jobs_lock:
+                if idem_key in jobs_inflight_idem:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Duplicate Idempotency-Key request already in progress",
+                    )
+                prior = jobs_by_idempotency.get(idem_key)
+                if prior is not None:
+                    prior_id, prior_fp = prior
+                    existing = jobs_by_id.get(prior_id)
+                    if existing is not None:
+                        if not hmac.compare_digest(prior_fp, req_fingerprint):
+                            raise HTTPException(
+                                status_code=409,
+                                detail="Idempotency-Key reused with different request parameters",
+                            )
+                        return {
+                            **existing,
+                            "idempotent_replay": True,
+                            "banner": DISCLAIMER_BANNER,
+                        }
+                    jobs_by_idempotency.pop(idem_key, None)
+                jobs_inflight_idem.add(idem_key)
+                reserved_idem = True
+
+        job_id = f"job_{uuid.uuid4().hex}"
+        raw_object_key = f"raw_{uuid.uuid4().hex}.dcm"
+        try:
+            try:
+                eff_storage_sink.put_object(
+                    "raw",
+                    raw_object_key,
+                    raw_bytes,
+                    content_type="application/dicom",
+                )
+            except StorageWriteError:
+                raise HTTPException(
+                    status_code=503,
+                    detail="Raw staging storage unavailable",
+                ) from None
+
+            dispatcher = job_dispatcher if job_dispatcher is not None else _default_job_dispatcher
+            try:
+                dispatched = dispatcher(
+                    raw_object_key=raw_object_key,
+                    ocr_mode=ocr_mode,
+                    strict_full_image=strict_full_image,
+                )
+            except Exception:
+                cleanup_ok = True
+                try:
+                    eff_storage_sink.delete_object("raw", raw_object_key)
+                except Exception:
+                    cleanup_ok = False
+                detail = (
+                    "Job queue unavailable"
+                    if cleanup_ok
+                    else "Job queue unavailable; raw staging cleanup failed"
+                )
+                raise HTTPException(status_code=503, detail=detail) from None
+
+            task_id = _sanitize_task_id(dispatched.get("task_id"))
+            result_payload = _sanitize_job_result(dispatched)
+            if result_payload is not None:
+                job_status = str(result_payload["status"])
+            elif task_id is not None:
+                job_status = "PENDING"
+            else:
+                job_status = "FAILED"
+            record: dict[str, Any] = {
+                "job_id": job_id,
+                "status": job_status,
+                "raw_object_key": raw_object_key,
+                "task_id": task_id,
+                "result": result_payload,
+                "profile_version": profile_version,
+            }
+            with jobs_lock:
+                jobs_by_id[job_id] = record
+                if idem_key is not None:
+                    jobs_by_idempotency[idem_key] = (job_id, req_fingerprint)
+                while len(jobs_by_id) > DEFAULT_MAX_JOB_RECORDS:
+                    evicted_id, _ = jobs_by_id.popitem(last=False)
+                    stale_idem = [
+                        k for k, (jid, _sha) in jobs_by_idempotency.items() if jid == evicted_id
+                    ]
+                    for k in stale_idem:
+                        jobs_by_idempotency.pop(k, None)
+            return {**record, "idempotent_replay": False, "banner": DISCLAIMER_BANNER}
+        finally:
+            if reserved_idem and idem_key is not None:
+                with jobs_lock:
+                    jobs_inflight_idem.discard(idem_key)
+
+    @app.get("/jobs/{job_id}")
+    def get_deid_job(job_id: str) -> dict[str, Any]:
+        if eff_persistence_mode != "postgres":
+            raise HTTPException(
+                status_code=403,
+                detail="Async persistent jobs are disabled in in-memory demo mode",
+            )
+        with jobs_lock:
+            record = dict(jobs_by_id[job_id]) if job_id in jobs_by_id else None
+        if record is None:
+            raise HTTPException(status_code=404, detail="Job not found")
+        if (
+            record["status"] == "PENDING"
+            and record.get("task_id")
+            and job_dispatcher is None
+        ):
+            with suppress(Exception):
+                from worker.tasks import celery_app
+
+                async_res = celery_app.AsyncResult(str(record["task_id"]))
+                if async_res.ready():
+                    if async_res.successful() and isinstance(async_res.result, dict):
+                        sanitized = _sanitize_job_result(async_res.result)
+                        if sanitized is not None:
+                            record["result"] = sanitized
+                            record["status"] = str(sanitized["status"])
+                        else:
+                            record["status"] = "FAILED"
+                    else:
+                        record["status"] = "FAILED"
+                    with jobs_lock:
+                        if job_id in jobs_by_id:
+                            jobs_by_id[job_id] = dict(record)
+        return {**record, "banner": DISCLAIMER_BANNER}
 
     @app.post("/demo/synthetic")
     async def demo_synthetic(

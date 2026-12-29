@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import json
 import os
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
@@ -131,13 +132,210 @@ class PostgresAuditSink:
 def build_audit_sink_from_env(
     fallback_jsonl_path: Path | str,
     env: Mapping[str, str] | None = None,
+    *,
+    require_postgres: bool = False,
 ) -> AuditSink:
     """Return PostgresAuditSink when MEDDEID_DATABASE_URL is set, else JsonlAuditSink."""
     mapping = env if env is not None else os.environ
     dsn = mapping.get("MEDDEID_DATABASE_URL", "").strip()
     if dsn:
         return PostgresAuditSink(dsn)
+    if require_postgres:
+        raise AuditWriteError("MEDDEID_DATABASE_URL is required in postgres persistence mode")
     return JsonlAuditSink(fallback_jsonl_path)
+
+
+_ALLOWED_REVIEW_DECISIONS: frozenset[str] = frozenset({"approve", "reject"})
+_ALLOWED_REVIEW_REASONS: frozenset[str] = frozenset(
+    {
+        "manual_review_verified",
+        "manual_review_approved",
+        "manual_review_rejected",
+        "manual_reject_3d",
+        "manual_reject_phi",
+        "manual_review",
+    }
+)
+
+
+QUARANTINE_TABLE_DDL = """
+CREATE TABLE IF NOT EXISTS meddeid_quarantine_queue (
+    hashed_case_id TEXT PRIMARY KEY,
+    profile_version TEXT NOT NULL,
+    reasons_json TEXT NOT NULL,
+    status TEXT NOT NULL,
+    review_decision TEXT,
+    review_reason_code TEXT,
+    created_at_utc TIMESTAMPTZ NOT NULL,
+    resolved_at_utc TIMESTAMPTZ
+)
+""".strip()
+
+_QUARANTINE_UPSERT_SQL = """
+INSERT INTO meddeid_quarantine_queue (
+    hashed_case_id,
+    profile_version,
+    reasons_json,
+    status,
+    review_decision,
+    review_reason_code,
+    created_at_utc,
+    resolved_at_utc
+) VALUES (%s, %s, %s, %s, NULL, NULL, %s, NULL)
+ON CONFLICT (hashed_case_id) DO UPDATE SET
+    profile_version = EXCLUDED.profile_version,
+    reasons_json = EXCLUDED.reasons_json,
+    status = EXCLUDED.status,
+    review_decision = NULL,
+    review_reason_code = NULL,
+    created_at_utc = EXCLUDED.created_at_utc,
+    resolved_at_utc = NULL
+WHERE meddeid_quarantine_queue.status = 'QUARANTINE'
+""".strip()
+
+_QUARANTINE_LIST_SQL = """
+SELECT hashed_case_id, profile_version, reasons_json
+FROM meddeid_quarantine_queue
+WHERE status = 'QUARANTINE'
+ORDER BY created_at_utc DESC
+LIMIT %s
+""".strip()
+
+_QUARANTINE_RESOLVE_SQL = """
+UPDATE meddeid_quarantine_queue
+SET status = 'RESOLVED',
+    review_decision = %s,
+    review_reason_code = %s,
+    resolved_at_utc = %s
+WHERE hashed_case_id = %s AND status = 'QUARANTINE'
+RETURNING hashed_case_id, profile_version, reasons_json
+""".strip()
+
+
+class PostgresQuarantineStore:
+    """PHI-free PostgreSQL quarantine queue storing hashed case IDs and reason codes only."""
+
+    def __init__(
+        self,
+        dsn: str,
+        connection_factory: Callable[[str], Any] | None = None,
+        auto_ensure_schema: bool = True,
+    ) -> None:
+        clean_dsn = dsn.strip()
+        if not clean_dsn:
+            raise ValueError("PostgreSQL DSN must not be empty")
+        self._dsn = clean_dsn
+        self._connection_factory = connection_factory
+        self._auto_ensure_schema = auto_ensure_schema
+        self._schema_ready = False
+
+    def _connect(self) -> Any:
+        if self._connection_factory is not None:
+            return self._connection_factory(self._dsn)
+        psycopg_mod = importlib.import_module("psycopg")
+        return psycopg_mod.connect(self._dsn)
+
+    def _ensure_schema(self, cur: Any) -> bool:
+        if self._auto_ensure_schema and not self._schema_ready:
+            cur.execute(QUARANTINE_TABLE_DDL)
+            return True
+        return False
+
+    def put_quarantine(self, result: PipelineResult) -> bool:
+        if result.status is not PipelineStatus.QUARANTINE:
+            raise ValueError("PostgresQuarantineStore accepts QUARANTINE results only")
+        now_utc = datetime.now(UTC)
+        reasons_json = json.dumps([r.value for r in result.reasons])
+        try:
+            with self._connect() as conn:
+                with conn.cursor() as cur:
+                    ensured = self._ensure_schema(cur)
+                    cur.execute(
+                        _QUARANTINE_UPSERT_SQL,
+                        (
+                            result.hashed_case_id,
+                            result.profile_version,
+                            reasons_json,
+                            result.status.value,
+                            now_utc,
+                        ),
+                    )
+                    affected = getattr(cur, "rowcount", 1)
+                conn.commit()
+                if ensured:
+                    self._schema_ready = True
+            return bool(affected != 0)
+        except Exception:
+            raise AuditWriteError("PostgreSQL quarantine write failed") from None
+
+    def list_pending(self, *, limit: int = 100) -> list[PipelineResult]:
+        if not (1 <= limit <= 500):
+            raise ValueError("limit must be between 1 and 500")
+        try:
+            with self._connect() as conn:
+                with conn.cursor() as cur:
+                    ensured = self._ensure_schema(cur)
+                    cur.execute(_QUARANTINE_LIST_SQL, (limit,))
+                    rows = cur.fetchall()
+                conn.commit()
+                if ensured:
+                    self._schema_ready = True
+            return [
+                PipelineResult(
+                    hashed_case_id=str(row[0]),
+                    profile_version=str(row[1]),
+                    status=PipelineStatus.QUARANTINE,
+                    reasons=[QuarantineReason(str(r)) for r in json.loads(str(row[2]))],
+                )
+                for row in rows
+            ]
+        except Exception:
+            raise AuditWriteError("PostgreSQL quarantine read failed") from None
+
+    def resolve(
+        self,
+        hashed_case_id: str,
+        decision: str,
+        reason_code: str,
+    ) -> PipelineResult | None:
+        if decision not in _ALLOWED_REVIEW_DECISIONS:
+            raise ValueError("Invalid quarantine review decision")
+        if reason_code not in _ALLOWED_REVIEW_REASONS:
+            raise ValueError("Invalid quarantine review reason code")
+        now_utc = datetime.now(UTC)
+        try:
+            with self._connect() as conn:
+                with conn.cursor() as cur:
+                    ensured = self._ensure_schema(cur)
+                    cur.execute(
+                        _QUARANTINE_RESOLVE_SQL,
+                        (decision, reason_code, now_utc, hashed_case_id),
+                    )
+                    row = cur.fetchone()
+                conn.commit()
+                if ensured:
+                    self._schema_ready = True
+            if row is None:
+                return None
+            return PipelineResult(
+                hashed_case_id=str(row[0]),
+                profile_version=str(row[1]),
+                status=PipelineStatus.QUARANTINE,
+                reasons=[QuarantineReason(str(r)) for r in json.loads(str(row[2]))],
+            )
+        except Exception:
+            raise AuditWriteError("PostgreSQL quarantine resolve failed") from None
+
+
+def build_quarantine_store_from_env(
+    env: Mapping[str, str] | None = None,
+) -> PostgresQuarantineStore | None:
+    """Return PostgresQuarantineStore when MEDDEID_DATABASE_URL is configured."""
+    mapping = env if env is not None else os.environ
+    dsn = mapping.get("MEDDEID_DATABASE_URL", "").strip()
+    if dsn:
+        return PostgresQuarantineStore(dsn)
+    return None
 
 
 class BatchSummary(BaseModel):
