@@ -2,18 +2,23 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import math
 import os
+import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections import Counter, OrderedDict, deque
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Any, Literal
 
+import anyio
 import numpy as np
-from fastapi import FastAPI, File, HTTPException, Query, Response, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image
 from pydantic import BaseModel, ConfigDict
@@ -39,6 +44,14 @@ from meddeid_vn.pixel import (
 from meddeid_vn.quarantine import evaluate_quarantine_gate, run_deid_pipeline
 
 DEFAULT_TTL_SECONDS = 900
+DEFAULT_MAX_UPLOAD_MB = 50
+DEFAULT_MAX_STORE_ENTRIES = 64
+DEFAULT_MAX_STORE_MB = 256
+DEFAULT_MAX_DECODED_PIXELS = 25_000_000
+DEFAULT_MAX_DECODED_FRAMES = 256
+DEFAULT_MAX_CONCURRENT_OCR = 2
+DEFAULT_OCR_TIMEOUT_SECONDS = 120.0
+UPLOAD_CHUNK_BYTES = 65_536
 DEFAULT_PROFILE_PATH = Path("profiles/vn_strict_v1.yaml")
 DEFAULT_BENCHMARK_JSON = Path("data/output/benchmarks/latest_report.json")
 DEFAULT_RISK_JSON = Path("data/output/benchmarks/risk_verification.json")
@@ -69,31 +82,205 @@ class ReviewRequest(BaseModel):
     reason_code: ReviewReasonCode
 
 
+def _env_int(name: str, default: int, *, minimum: int = 1) -> int:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+    return max(minimum, value)
+
+
+def _env_float(name: str, default: float, *, minimum: float = 0.1) -> float:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        return default
+    return value if math.isfinite(value) and value >= minimum else default
+
+
+def _estimate_json_bytes(obj: Any) -> int:
+    try:
+        return len(json.dumps(obj, separators=(",", ":")).encode("utf-8"))
+    except Exception:
+        return 0
+
+
+class StoreCapacityError(ValueError):
+    """Raised when a single case payload exceeds the store's maximum byte budget."""
+
+
+def _safe_dicom_int(value: Any, default: int) -> int:
+    if value is None:
+        return default
+    if isinstance(value, str) and not value.strip():
+        return default
+    return int(value)
+
+
+class _UploadSizeLimitMiddleware:
+    """ASGI guard rejecting oversized POST /deidentify bodies before multipart parsing/spooling."""
+
+    def __init__(self, app: Any, max_upload_bytes: int) -> None:
+        self._app = app
+        self._max_upload_bytes = max(1, max_upload_bytes)
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") != "http" or scope.get("method") != "POST":
+            await self._app(scope, receive, send)
+            return
+        if scope.get("path") != "/deidentify":
+            await self._app(scope, receive, send)
+            return
+
+        for raw_k, raw_v in scope.get("headers", ()):
+            if raw_k.lower() == b"content-length":
+                try:
+                    if int(raw_v.decode("ascii").strip()) > self._max_upload_bytes:
+                        await self._send_413(send)
+                        return
+                except ValueError:
+                    pass
+
+        received_bytes = 0
+        buffered_messages: list[dict[str, Any]] = []
+        while True:
+            msg = await receive()
+            if msg.get("type") != "http.request":
+                buffered_messages.append(msg)
+                break
+            body = msg.get("body", b"")
+            received_bytes += len(body)
+            if received_bytes > self._max_upload_bytes:
+                await self._send_413(send)
+                return
+            buffered_messages.append(msg)
+            if not msg.get("more_body", False):
+                break
+
+        idx = 0
+
+        async def _replay_receive() -> dict[str, Any]:
+            nonlocal idx
+            if idx < len(buffered_messages):
+                msg = buffered_messages[idx]
+                idx += 1
+                return msg
+            return {"type": "http.disconnect"}
+
+        await self._app(scope, _replay_receive, send)
+
+    @staticmethod
+    async def _send_413(send: Any) -> None:
+        payload = json.dumps({"detail": "Upload exceeds maximum allowed size"}).encode("utf-8")
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 413,
+                "headers": [
+                    (b"content-type", b"application/json"),
+                    (b"content-length", str(len(payload)).encode("ascii")),
+                ],
+            }
+        )
+        await send({"type": "http.response.body", "body": payload})
+
+
 class InMemoryCaseStore:
-    """In-memory ephemeral store enforcing automatic TTL eviction on every access."""
+    """Thread-safe ephemeral store enforcing active TTL and LRU entry/byte caps."""
 
     def __init__(
         self,
         ttl_seconds: int = DEFAULT_TTL_SECONDS,
         clock: Callable[[], float] = time.monotonic,
+        max_entries: int = DEFAULT_MAX_STORE_ENTRIES,
+        max_total_bytes: int = DEFAULT_MAX_STORE_MB * 1024 * 1024,
     ) -> None:
         self._ttl = ttl_seconds
         self._clock = clock
-        self._clean: dict[str, tuple[float, bytes]] = {}
-        self._previews: dict[str, tuple[float, bytes, bytes]] = {}
-        self._diffs: dict[str, tuple[float, dict[str, Any]]] = {}
-        self._quarantine: dict[str, tuple[float, PipelineResult]] = {}
-        self._audits: list[tuple[float, AuditRecord]] = []
+        self._max_entries = max(1, max_entries)
+        self._max_total_bytes = max(1, max_total_bytes)
+        self._lock = threading.RLock()
+        self._meta: OrderedDict[str, tuple[float, int]] = OrderedDict()
+        self._clean: dict[str, bytes] = {}
+        self._previews: dict[str, tuple[bytes, bytes]] = {}
+        self._diffs: dict[str, dict[str, Any]] = {}
+        self._quarantine: dict[str, PipelineResult] = {}
+        self._case_audits: dict[str, list[AuditRecord]] = {}
+        self._review_audits: deque[tuple[float, int, AuditRecord]] = deque()
+        self._review_bytes = 0
+        self._total_bytes = 0
 
-    def _evict_expired(self) -> None:
+    def _drop_case_locked(self, case_id: str) -> None:
+        meta = self._meta.pop(case_id, None)
+        if meta is not None:
+            self._total_bytes = max(0, self._total_bytes - meta[1])
+        self._clean.pop(case_id, None)
+        self._previews.pop(case_id, None)
+        self._diffs.pop(case_id, None)
+        self._quarantine.pop(case_id, None)
+        self._case_audits.pop(case_id, None)
+
+    def _evict_expired_locked(self) -> None:
         now = self._clock()
-        self._clean = {k: v for k, v in self._clean.items() if (now - v[0]) < self._ttl}
-        self._previews = {k: v for k, v in self._previews.items() if (now - v[0]) < self._ttl}
-        self._diffs = {k: v for k, v in self._diffs.items() if (now - v[0]) < self._ttl}
-        self._quarantine = {
-            k: v for k, v in self._quarantine.items() if (now - v[0]) < self._ttl
-        }
-        self._audits = [item for item in self._audits if (now - item[0]) < self._ttl]
+        expired = [cid for cid, (ts, _) in self._meta.items() if (now - ts) >= self._ttl]
+        for cid in expired:
+            self._drop_case_locked(cid)
+        while self._review_audits and (now - self._review_audits[0][0]) >= self._ttl:
+            _, r_bytes, _ = self._review_audits.popleft()
+            self._review_bytes = max(0, self._review_bytes - r_bytes)
+        max_reviews = self._max_entries * 4
+        while len(self._review_audits) > max_reviews:
+            _, r_bytes, _ = self._review_audits.popleft()
+            self._review_bytes = max(0, self._review_bytes - r_bytes)
+        # Shed oldest review audit logs before evicting active clean/quarantine case entries.
+        while (
+            self._review_audits
+            and (self._total_bytes + self._review_bytes) > self._max_total_bytes
+        ):
+            _, r_bytes, _ = self._review_audits.popleft()
+            self._review_bytes = max(0, self._review_bytes - r_bytes)
+        while self._meta and (
+            len(self._meta) > self._max_entries
+            or (self._total_bytes + self._review_bytes) > self._max_total_bytes
+        ):
+            oldest_id = next(iter(self._meta))
+            self._drop_case_locked(oldest_id)
+
+    def evict_expired(self) -> None:
+        with self._lock:
+            self._evict_expired_locked()
+
+    def _record_size(
+        self,
+        dcm_bytes: bytes | None,
+        before_png: bytes | None,
+        after_png: bytes | None,
+        diff_summary: dict[str, Any] | None,
+        result: PipelineResult | None,
+        audits: list[AuditRecord],
+    ) -> int:
+        size = len(dcm_bytes) if dcm_bytes is not None else 0
+        if before_png is not None:
+            size += len(before_png)
+        if after_png is not None:
+            size += len(after_png)
+        if diff_summary is not None:
+            size += _estimate_json_bytes(diff_summary)
+        if result is not None:
+            size += _estimate_json_bytes(result.model_dump())
+        for rec in audits:
+            size += _estimate_json_bytes(rec.model_dump())
+        return size
+
+    def _touch_locked(self, case_id: str) -> None:
+        if case_id in self._meta:
+            self._meta.move_to_end(case_id)
 
     def put_clean(
         self,
@@ -104,15 +291,29 @@ class InMemoryCaseStore:
         after_png: bytes | None = None,
         diff_summary: dict[str, Any] | None = None,
     ) -> None:
-        self._evict_expired()
-        now = self._clock()
-        self._clean[case_id] = (now, dcm_bytes)
-        if before_png is not None and after_png is not None:
-            self._previews[case_id] = (now, before_png, after_png)
-        if diff_summary is not None:
-            self._diffs[case_id] = (now, diff_summary)
-        self._quarantine.pop(case_id, None)
-        self._audits.extend((now, rec) for rec in audits)
+        with self._lock:
+            has_previews = before_png is not None and after_png is not None
+            entry_bytes = self._record_size(
+                dcm_bytes,
+                before_png if has_previews else None,
+                after_png if has_previews else None,
+                diff_summary,
+                None,
+                audits,
+            )
+            if entry_bytes > self._max_total_bytes:
+                raise StoreCapacityError("Clean case exceeds maximum in-memory store byte budget")
+            self._drop_case_locked(case_id)
+            now = self._clock()
+            self._clean[case_id] = dcm_bytes
+            if has_previews and before_png is not None and after_png is not None:
+                self._previews[case_id] = (before_png, after_png)
+            if diff_summary is not None:
+                self._diffs[case_id] = diff_summary
+            self._case_audits[case_id] = list(audits)
+            self._meta[case_id] = (now, entry_bytes)
+            self._total_bytes += entry_bytes
+            self._evict_expired_locked()
 
     def put_quarantine(
         self,
@@ -120,30 +321,51 @@ class InMemoryCaseStore:
         audits: list[AuditRecord],
         diff_summary: dict[str, Any] | None = None,
     ) -> None:
-        self._evict_expired()
-        now = self._clock()
-        self._quarantine[result.hashed_case_id] = (now, result)
-        self._clean.pop(result.hashed_case_id, None)
-        self._previews.pop(result.hashed_case_id, None)
-        if diff_summary is not None:
-            self._diffs[result.hashed_case_id] = (now, diff_summary)
-        self._audits.extend((now, rec) for rec in audits)
+        with self._lock:
+            case_id = result.hashed_case_id
+            entry_bytes = self._record_size(None, None, None, diff_summary, result, audits)
+            if entry_bytes > self._max_total_bytes:
+                # Keep minimal quarantine metadata without evicting healthy entries.
+                diff_summary = None
+                entry_bytes = self._record_size(None, None, None, None, result, audits)
+            if entry_bytes > self._max_total_bytes:
+                return
+            self._drop_case_locked(case_id)
+            now = self._clock()
+            self._quarantine[case_id] = result
+            if diff_summary is not None:
+                self._diffs[case_id] = diff_summary
+            self._case_audits[case_id] = list(audits)
+            self._meta[case_id] = (now, entry_bytes)
+            self._total_bytes += entry_bytes
+            self._evict_expired_locked()
 
     def get_clean(self, case_id: str) -> bytes | None:
-        self._evict_expired()
-        entry = self._clean.get(case_id)
-        return entry[1] if entry is not None else None
+        with self._lock:
+            self._evict_expired_locked()
+            data = self._clean.get(case_id)
+            if data is not None:
+                self._touch_locked(case_id)
+            return data
 
     def get_preview(self, case_id: str, stage: Literal["before", "after"]) -> bytes | None:
-        self._evict_expired()
-        entry = self._previews.get(case_id)
-        if entry is None:
-            return None
-        return entry[1] if stage == "before" else entry[2]
+        with self._lock:
+            self._evict_expired_locked()
+            entry = self._previews.get(case_id)
+            if entry is None:
+                return None
+            self._touch_locked(case_id)
+            return entry[0] if stage == "before" else entry[1]
+
+    def get_audits(self, case_id: str) -> list[AuditRecord]:
+        with self._lock:
+            self._evict_expired_locked()
+            return list(self._case_audits.get(case_id, ()))
 
     def list_quarantined(self) -> list[PipelineResult]:
-        self._evict_expired()
-        return [item[1] for item in self._quarantine.values()]
+        with self._lock:
+            self._evict_expired_locked()
+            return list(self._quarantine.values())
 
     def resolve_quarantined(
         self,
@@ -151,25 +373,103 @@ class InMemoryCaseStore:
         decision: str,
         reason_code: str,
     ) -> PipelineResult | None:
-        self._evict_expired()
-        entry = self._quarantine.pop(case_id, None)
-        if entry is None:
-            return None
-        now = self._clock()
-        self._audits.append(
-            (
-                now,
-                AuditRecord(
-                    action=f"manual_review_{decision}",
-                    tag_category=reason_code,
-                    hashed_case_id=case_id,
-                    outcome=PipelineStatus.QUARANTINE,
-                    quarantine_reason=entry[1].reasons[0] if entry[1].reasons else None,
-                    profile_version=entry[1].profile_version,
-                ),
+        with self._lock:
+            self._evict_expired_locked()
+            result = self._quarantine.get(case_id)
+            if result is None:
+                return None
+            self._drop_case_locked(case_id)
+            now = self._clock()
+            rec = AuditRecord(
+                action=f"manual_review_{decision}",
+                tag_category=reason_code,
+                hashed_case_id=case_id,
+                outcome=PipelineStatus.QUARANTINE,
+                quarantine_reason=result.reasons[0] if result.reasons else None,
+                profile_version=result.profile_version,
             )
+            r_bytes = _estimate_json_bytes(rec.model_dump())
+            self._review_audits.append((now, r_bytes, rec))
+            self._review_bytes += r_bytes
+            self._evict_expired_locked()
+            return result
+
+    def stats(self) -> dict[str, int]:
+        with self._lock:
+            self._evict_expired_locked()
+            return {
+                "entries": len(self._meta),
+                "bytes": self._total_bytes + self._review_bytes,
+                "max_entries": self._max_entries,
+                "max_total_bytes": self._max_total_bytes,
+                "clean_entries": len(self._clean),
+                "quarantine_entries": len(self._quarantine),
+            }
+
+
+class _MetricsCollector:
+    """Thread-safe aggregate PHI-free telemetry (zero identifiers, filenames, or OCR text)."""
+
+    def __init__(self, max_samples: int = 512) -> None:
+        self._lock = threading.Lock()
+        self._total_processed = 0
+        self._by_status: Counter[str] = Counter()
+        self._by_modality: Counter[str] = Counter()
+        self._by_reason: Counter[str] = Counter()
+        self._by_ocr_mode: Counter[str] = Counter()
+        self._private_tags_dropped = 0
+        self._latencies_ms: deque[float] = deque(maxlen=max_samples)
+
+    def record(
+        self,
+        *,
+        status: PipelineStatus,
+        modality: str,
+        reasons: list[QuarantineReason],
+        ocr_mode: str,
+        private_tags_dropped: int,
+        latency_ms: float,
+    ) -> None:
+        safe_mod = modality if modality in {"CR", "DX", "US", "XA", "RF", "MG", "SC", "OT"} else (
+            "UNKNOWN" if not modality else "OTHER"
         )
-        return entry[1]
+        with self._lock:
+            self._total_processed += 1
+            self._by_status[status.value] += 1
+            self._by_modality[safe_mod] += 1
+            self._by_ocr_mode[ocr_mode] += 1
+            for reason in reasons:
+                self._by_reason[reason.value] += 1
+            self._private_tags_dropped += max(0, int(private_tags_dropped))
+            if math.isfinite(latency_ms) and latency_ms >= 0.0:
+                self._latencies_ms.append(round(latency_ms, 2))
+
+    def snapshot(self) -> dict[str, Any]:
+        with self._lock:
+            samples = sorted(self._latencies_ms)
+            count = len(samples)
+            if count > 0:
+                p50 = samples[int(0.50 * (count - 1))]
+                p95 = samples[int(0.95 * (count - 1))]
+                max_ms = samples[-1]
+            else:
+                p50 = 0.0
+                p95 = 0.0
+                max_ms = 0.0
+            return {
+                "total_processed": self._total_processed,
+                "by_status": dict(sorted(self._by_status.items())),
+                "by_modality": dict(sorted(self._by_modality.items())),
+                "by_quarantine_reason": dict(sorted(self._by_reason.items())),
+                "by_ocr_mode": dict(sorted(self._by_ocr_mode.items())),
+                "total_private_tags_dropped": self._private_tags_dropped,
+                "latency_ms": {
+                    "samples": count,
+                    "p50": p50,
+                    "p95": p95,
+                    "max": max_ms,
+                },
+            }
 
 
 def _render_png_preview(ds: Dataset, max_side: int = 720) -> bytes | None:
@@ -220,9 +520,9 @@ def _build_diff_summary(
         except InvalidProjectKeyError:
             date_shift = None
 
-    rows = int(orig_ds.get("Rows", 0))
-    cols = int(orig_ds.get("Columns", 0))
-    frames = int(orig_ds.get("NumberOfFrames", 1))
+    rows = _safe_dicom_int(orig_ds.get("Rows"), 0)
+    cols = _safe_dicom_int(orig_ds.get("Columns"), 0)
+    frames = _safe_dicom_int(orig_ds.get("NumberOfFrames"), 1)
     modality = str(orig_ds.get("Modality", "")).strip().upper() or "UNKNOWN"
 
     if clean_ds is None:
@@ -315,12 +615,82 @@ def create_app(
     risk_json_path: Path | str = DEFAULT_RISK_JSON,
     tcia_2d_json_path: Path | str = DEFAULT_TCIA_2D_JSON,
     allow_noop_ocr: bool = False,
+    max_upload_bytes: int | None = None,
+    max_store_entries: int | None = None,
+    max_store_bytes: int | None = None,
+    max_decoded_pixels: int | None = None,
+    max_decoded_frames: int | None = None,
+    max_concurrent_ocr: int | None = None,
+    ocr_timeout_seconds: float | None = None,
 ) -> FastAPI:
+    eff_max_upload_bytes = (
+        max(1, max_upload_bytes)
+        if max_upload_bytes is not None
+        else _env_int("MEDDEID_MAX_UPLOAD_MB", DEFAULT_MAX_UPLOAD_MB) * 1024 * 1024
+    )
+    eff_max_store_entries = (
+        max(1, max_store_entries)
+        if max_store_entries is not None
+        else _env_int("MEDDEID_MAX_STORE_ENTRIES", DEFAULT_MAX_STORE_ENTRIES)
+    )
+    eff_max_store_bytes = (
+        max(1, max_store_bytes)
+        if max_store_bytes is not None
+        else _env_int("MEDDEID_MAX_STORE_MB", DEFAULT_MAX_STORE_MB) * 1024 * 1024
+    )
+    eff_max_decoded_pixels = (
+        max(1, max_decoded_pixels)
+        if max_decoded_pixels is not None
+        else _env_int("MEDDEID_MAX_DECODED_PIXELS", DEFAULT_MAX_DECODED_PIXELS)
+    )
+    eff_max_decoded_frames = (
+        max(1, max_decoded_frames)
+        if max_decoded_frames is not None
+        else _env_int("MEDDEID_MAX_DECODED_FRAMES", DEFAULT_MAX_DECODED_FRAMES)
+    )
+    eff_max_concurrent_ocr = (
+        max(1, max_concurrent_ocr)
+        if max_concurrent_ocr is not None
+        else _env_int("MEDDEID_MAX_CONCURRENT_OCR", DEFAULT_MAX_CONCURRENT_OCR)
+    )
+    eff_ocr_timeout_seconds = (
+        max(0.05, ocr_timeout_seconds)
+        if ocr_timeout_seconds is not None
+        else _env_float("MEDDEID_OCR_TIMEOUT_SECONDS", DEFAULT_OCR_TIMEOUT_SECONDS)
+    )
+    store = InMemoryCaseStore(
+        ttl_seconds=ttl_seconds,
+        clock=clock,
+        max_entries=eff_max_store_entries,
+        max_total_bytes=eff_max_store_bytes,
+    )
+    metrics = _MetricsCollector()
+    ocr_thread_sem = threading.Semaphore(eff_max_concurrent_ocr)
+    reap_interval = min(5.0, max(0.05, ttl_seconds / 2.0))
+
+    @asynccontextmanager
+    async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        async def _reaper() -> None:
+            while True:
+                await asyncio.sleep(reap_interval)
+                store.evict_expired()
+
+        task = asyncio.create_task(_reaper())
+        try:
+            yield
+        finally:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
     app = FastAPI(
         title="MedDeID-VN Platform API",
         version="0.2.0",
         description=DISCLAIMER_BANNER,
+        lifespan=_lifespan,
     )
+    # Add upload limiter inside CORS so oversized uploads are rejected pre-multipart with CORS.
+    app.add_middleware(_UploadSizeLimitMiddleware, max_upload_bytes=eff_max_upload_bytes)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=_cors_origins(),
@@ -328,7 +698,7 @@ def create_app(
         allow_methods=["GET", "POST", "OPTIONS"],
         allow_headers=["*"],
     )
-    store = InMemoryCaseStore(ttl_seconds=ttl_seconds, clock=clock)
+    app.state.case_store = store
     profile = load_profile(profile_path)
     profile_version = f"{profile.profile_id}@{profile.version}"
     bench_path = Path(benchmark_json_path)
@@ -391,7 +761,7 @@ def create_app(
                 if _is_onnx_ready(raw_onnx, parsed_conf)
                 else "hybrid_onnx_misconfigured"
             )
-        if raw_onnx and Path(raw_onnx).is_file():
+        if raw_onnx:
             return (
                 "hybrid_onnx"
                 if _is_onnx_ready(raw_onnx, parsed_conf)
@@ -399,84 +769,243 @@ def create_app(
             )
         return "rapidocr"
 
+    def _new_retrieval_id() -> str:
+        return f"case_{uuid.uuid4().hex[:16]}"
+
+    def _study_group_id(ds: Dataset | None, key: bytes | None) -> str | None:
+        if ds is None or key is None:
+            return None
+        study_uid = str(ds.get("StudyInstanceUID", "")).strip()
+        if not study_uid:
+            return None
+        try:
+            return hash_case_id(key, f"study:{study_uid}")
+        except InvalidProjectKeyError:
+            return None
+
+    def _check_decoded_bounds(ds: Dataset) -> bool:
+        try:
+            rows = _safe_dicom_int(ds.get("Rows"), 0)
+            cols = _safe_dicom_int(ds.get("Columns"), 0)
+            frames = _safe_dicom_int(ds.get("NumberOfFrames"), 1)
+        except (TypeError, ValueError):
+            return False
+        if rows < 0 or cols < 0 or frames < 1:
+            return False
+        if frames > eff_max_decoded_frames:
+            return False
+        return rows * cols * frames <= eff_max_decoded_pixels
+
+    def _array_within_bounds(arr: np.ndarray[Any, Any], ds: Dataset) -> bool:
+        try:
+            spp = _safe_dicom_int(ds.get("SamplesPerPixel"), 1)
+        except (TypeError, ValueError):
+            return False
+        if arr.ndim == 2 or (arr.ndim == 3 and spp > 1):
+            actual_frames = 1
+            spatial = int(arr.shape[0] * arr.shape[1])
+        elif arr.ndim in (3, 4):
+            actual_frames = int(arr.shape[0])
+            spatial = int(arr.shape[1] * arr.shape[2])
+        else:
+            return False
+        return (
+            actual_frames <= eff_max_decoded_frames
+            and actual_frames * spatial <= eff_max_decoded_pixels
+        )
+
+    def _settle_quarantine(
+        ds: Dataset | None,
+        key: bytes | None,
+        reason: QuarantineReason,
+        action: str,
+        tag_category: str,
+        modality: str,
+        ocr_label: str,
+        started_at: float,
+        retrieval_id: str | None = None,
+        state: dict[str, Any] | None = None,
+        state_lock: threading.Lock | None = None,
+    ) -> dict[str, Any]:
+        case_id = retrieval_id or _new_retrieval_id()
+        held = evaluate_quarantine_gate(case_id, profile, [reason])
+        audit = AuditRecord(
+            action=action,
+            tag_category=tag_category,
+            hashed_case_id=case_id,
+            outcome=PipelineStatus.QUARANTINE,
+            quarantine_reason=reason,
+            profile_version=profile_version,
+        )
+        resp: dict[str, Any] = {
+            **held.model_dump(),
+            "study_group_id": _study_group_id(ds, key),
+            "has_preview": False,
+            "diff_summary": None,
+            "ttl_seconds": ttl_seconds,
+            "banner": DISCLAIMER_BANNER,
+        }
+        if state is not None and state_lock is not None:
+            with state_lock:
+                if state["settled"]:
+                    existing: dict[str, Any] = state["response"]
+                    return existing
+                store.put_quarantine(held, [audit])
+                metrics.record(
+                    status=PipelineStatus.QUARANTINE,
+                    modality=modality,
+                    reasons=held.reasons,
+                    ocr_mode=ocr_label,
+                    private_tags_dropped=0,
+                    latency_ms=(time.monotonic() - started_at) * 1000.0,
+                )
+                state["settled"] = True
+                state["response"] = resp
+                return resp
+        store.put_quarantine(held, [audit])
+        metrics.record(
+            status=PipelineStatus.QUARANTINE,
+            modality=modality,
+            reasons=held.reasons,
+            ocr_mode=ocr_label,
+            private_tags_dropped=0,
+            latency_ms=(time.monotonic() - started_at) * 1000.0,
+        )
+        return resp
+
     def _process_dataset(
         ds: Dataset,
         ocr_mode: OcrMode | None,
         strict_full_image: bool,
+        *,
+        retrieval_id: str,
+        started_at: float,
+        state: dict[str, Any],
+        state_lock: threading.Lock,
     ) -> dict[str, Any]:
-        requested_mode = (
-            ocr_mode if ocr_mode is not None else os.environ.get("MEDDEID_OCR_MODE", "rapidocr")
-        ).strip().lower() or "rapidocr"
-        if requested_mode == "noop" and not noop_allowed:
-            raise HTTPException(status_code=400, detail="noop OCR mode is disabled")
-
+        modality = str(ds.get("Modality", "")).strip().upper()
         try:
             key = load_project_key()
         except InvalidProjectKeyError:
-            held = evaluate_quarantine_gate(
-                "case_unkeyed",
-                profile,
-                [QuarantineReason.MISSING_OR_INVALID_KEY],
+            return _settle_quarantine(
+                ds=ds,
+                key=None,
+                reason=QuarantineReason.MISSING_OR_INVALID_KEY,
+                action="key_check",
+                tag_category="crypto_key",
+                modality=modality,
+                ocr_label="unkeyed",
+                started_at=started_at,
+                retrieval_id=retrieval_id,
+                state=state,
+                state_lock=state_lock,
             )
-            store.put_quarantine(held, [])
-            return {
-                **held.model_dump(),
-                "has_preview": False,
-                "diff_summary": None,
-                "ttl_seconds": ttl_seconds,
-                "banner": DISCLAIMER_BANNER,
-            }
 
+        study_group_id = _study_group_id(ds, key)
         try:
-            ocr_engine, _ = build_ocr_engine_from_env(mode=ocr_mode)
-        except OcrEngineConfigError:
-            sop_uid = str(ds.get("SOPInstanceUID", "")).strip()
-            study_token = sop_uid if sop_uid else f"anon:{uuid.uuid4().hex}"
-            case_id = hash_case_id(key, f"ocr_cfg:{study_token}:{ocr_mode or 'env'}")
-            held = evaluate_quarantine_gate(
-                case_id,
-                profile,
-                [QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR],
+            ocr_engine, resolved_mode = build_ocr_engine_from_env(
+                mode=ocr_mode,
+                modality=modality,
             )
-            audit = AuditRecord(
+        except OcrEngineConfigError:
+            return _settle_quarantine(
+                ds=ds,
+                key=key,
+                reason=QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR,
                 action="pixel_ocr_init",
                 tag_category="pixel_ocr",
-                hashed_case_id=case_id,
-                outcome=PipelineStatus.QUARANTINE,
-                quarantine_reason=QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR,
-                profile_version=profile_version,
+                modality=modality,
+                ocr_label="misconfigured",
+                started_at=started_at,
+                retrieval_id=retrieval_id,
+                state=state,
+                state_lock=state_lock,
             )
-            store.put_quarantine(held, [audit])
-            return {
-                **held.model_dump(),
-                "has_preview": False,
-                "diff_summary": None,
-                "ttl_seconds": ttl_seconds,
-                "banner": DISCLAIMER_BANNER,
-            }
-        before_arr: np.ndarray[Any, Any] | None = None
+
+        if not _check_decoded_bounds(ds):
+            return _settle_quarantine(
+                ds=ds,
+                key=key,
+                reason=QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR,
+                action="pixel_bounds_check",
+                tag_category="pixel_bounds",
+                modality=modality,
+                ocr_label=resolved_mode,
+                started_at=started_at,
+                retrieval_id=retrieval_id,
+                state=state,
+                state_lock=state_lock,
+            )
+
         try:
             before_arr = np.asarray(ds.pixel_array).copy()
         except Exception:
-            before_arr = None
+            return _settle_quarantine(
+                ds=ds,
+                key=key,
+                reason=QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR,
+                action="pixel_decode",
+                tag_category="pixel_decode",
+                modality=modality,
+                ocr_label=resolved_mode,
+                started_at=started_at,
+                retrieval_id=retrieval_id,
+                state=state,
+                state_lock=state_lock,
+            )
 
-        clean_ds, result, audits = run_deid_pipeline(
+        if not _array_within_bounds(before_arr, ds):
+            return _settle_quarantine(
+                ds=ds,
+                key=key,
+                reason=QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR,
+                action="pixel_bounds_check",
+                tag_category="pixel_bounds",
+                modality=modality,
+                ocr_label=resolved_mode,
+                started_at=started_at,
+                retrieval_id=retrieval_id,
+                state=state,
+                state_lock=state_lock,
+            )
+
+        clean_ds, raw_result, raw_audits = run_deid_pipeline(
             ds,
             key,
             profile,
             ocr_engine,
             strict_full_image=strict_full_image,
         )
+        # Re-key API retrieval ID to opaque per-submission token (never overwrite prior runs).
+        result = raw_result.model_copy(update={"hashed_case_id": retrieval_id})
+        audits = [rec.model_copy(update={"hashed_case_id": retrieval_id}) for rec in raw_audits]
+
         if result.status is PipelineStatus.QUARANTINE or clean_ds is None:
             diff_summary = _build_diff_summary(ds, None, key, profile)
-            store.put_quarantine(result, audits, diff_summary=diff_summary)
-            return {
+            q_resp: dict[str, Any] = {
                 **result.model_dump(),
+                "study_group_id": study_group_id,
                 "has_preview": False,
                 "diff_summary": diff_summary,
                 "ttl_seconds": ttl_seconds,
                 "banner": DISCLAIMER_BANNER,
             }
+            with state_lock:
+                if state["settled"]:
+                    existing_q: dict[str, Any] = state["response"]
+                    return existing_q
+                store.put_quarantine(result, audits, diff_summary=diff_summary)
+                metrics.record(
+                    status=result.status,
+                    modality=modality,
+                    reasons=result.reasons,
+                    ocr_mode=resolved_mode,
+                    private_tags_dropped=int(diff_summary.get("private_tags_dropped", 0)),
+                    latency_ms=(time.monotonic() - started_at) * 1000.0,
+                )
+                state["settled"] = True
+                state["response"] = q_resp
+                return q_resp
 
         after_arr: np.ndarray[Any, Any] | None = None
         try:
@@ -496,21 +1025,146 @@ def create_app(
         )
         buf = io.BytesIO()
         dcmwrite(buf, clean_ds, enforce_file_format=True)
-        store.put_clean(
-            result.hashed_case_id,
-            buf.getvalue(),
-            audits,
-            before_png=before_png,
-            after_png=after_png,
-            diff_summary=diff_summary,
-        )
-        return {
+        dcm_bytes = buf.getvalue()
+
+        clean_resp: dict[str, Any] = {
             **result.model_dump(),
+            "study_group_id": study_group_id,
             "has_preview": before_png is not None and after_png is not None,
             "diff_summary": diff_summary,
             "ttl_seconds": ttl_seconds,
             "banner": DISCLAIMER_BANNER,
         }
+        with state_lock:
+            if state["settled"]:
+                existing_c: dict[str, Any] = state["response"]
+                return existing_c
+            try:
+                store.put_clean(
+                    retrieval_id,
+                    dcm_bytes,
+                    audits,
+                    before_png=before_png,
+                    after_png=after_png,
+                    diff_summary=diff_summary,
+                )
+            except StoreCapacityError:
+                held = evaluate_quarantine_gate(
+                    retrieval_id,
+                    profile,
+                    [QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR],
+                )
+                cap_audit = AuditRecord(
+                    action="store_capacity_check",
+                    tag_category="memory_limit",
+                    hashed_case_id=retrieval_id,
+                    outcome=PipelineStatus.QUARANTINE,
+                    quarantine_reason=QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR,
+                    profile_version=profile_version,
+                )
+                store.put_quarantine(held, [*audits, cap_audit])
+                metrics.record(
+                    status=PipelineStatus.QUARANTINE,
+                    modality=modality,
+                    reasons=held.reasons,
+                    ocr_mode=resolved_mode,
+                    private_tags_dropped=0,
+                    latency_ms=(time.monotonic() - started_at) * 1000.0,
+                )
+                cap_resp: dict[str, Any] = {
+                    **held.model_dump(),
+                    "study_group_id": study_group_id,
+                    "has_preview": False,
+                    "diff_summary": None,
+                    "ttl_seconds": ttl_seconds,
+                    "banner": DISCLAIMER_BANNER,
+                }
+                state["settled"] = True
+                state["response"] = cap_resp
+                return cap_resp
+            metrics.record(
+                status=result.status,
+                modality=modality,
+                reasons=result.reasons,
+                ocr_mode=resolved_mode,
+                private_tags_dropped=int(diff_summary.get("private_tags_dropped", 0)),
+                latency_ms=(time.monotonic() - started_at) * 1000.0,
+            )
+            state["settled"] = True
+            state["response"] = clean_resp
+            return clean_resp
+
+    def _run_with_thread_slot(
+        ds: Dataset,
+        ocr_mode: OcrMode | None,
+        strict_full_image: bool,
+        retrieval_id: str,
+        started_at: float,
+        state: dict[str, Any],
+        state_lock: threading.Lock,
+    ) -> dict[str, Any]:
+        with ocr_thread_sem:
+            with state_lock:
+                if state["settled"]:
+                    settled_early: dict[str, Any] = state["response"]
+                    return settled_early
+            return _process_dataset(
+                ds,
+                ocr_mode,
+                strict_full_image,
+                retrieval_id=retrieval_id,
+                started_at=started_at,
+                state=state,
+                state_lock=state_lock,
+            )
+
+    async def _run_guarded(
+        ds: Dataset,
+        ocr_mode: OcrMode | None,
+        strict_full_image: bool,
+    ) -> dict[str, Any]:
+        started_at = time.monotonic()
+        modality = str(ds.get("Modality", "")).strip().upper()
+        requested_mode = (
+            ocr_mode if ocr_mode is not None else os.environ.get("MEDDEID_OCR_MODE", "rapidocr")
+        ).strip().lower() or "rapidocr"
+        if requested_mode == "noop" and not noop_allowed:
+            raise HTTPException(status_code=400, detail="noop OCR mode is disabled")
+        retrieval_id = _new_retrieval_id()
+        state: dict[str, Any] = {"settled": False, "response": None}
+        state_lock = threading.Lock()
+        try:
+            return await asyncio.wait_for(
+                anyio.to_thread.run_sync(
+                    _run_with_thread_slot,
+                    ds,
+                    ocr_mode,
+                    strict_full_image,
+                    retrieval_id,
+                    started_at,
+                    state,
+                    state_lock,
+                ),
+                timeout=eff_ocr_timeout_seconds,
+            )
+        except TimeoutError:
+            try:
+                key: bytes | None = load_project_key()
+            except InvalidProjectKeyError:
+                key = None
+            return _settle_quarantine(
+                ds=ds,
+                key=key,
+                reason=QuarantineReason.PIXEL_DECODE_OR_OCR_ERROR,
+                action="pixel_ocr_timeout",
+                tag_category="pixel_ocr",
+                modality=modality,
+                ocr_label="timeout",
+                started_at=started_at,
+                retrieval_id=retrieval_id,
+                state=state,
+                state_lock=state_lock,
+            )
 
     @app.get("/health")
     def health() -> dict[str, Any]:
@@ -523,8 +1177,25 @@ def create_app(
             "banner": DISCLAIMER_BANNER,
         }
 
+    @app.get("/metrics")
+    def get_metrics() -> dict[str, Any]:
+        return {
+            **metrics.snapshot(),
+            "store": store.stats(),
+            "limits": {
+                "max_upload_bytes": eff_max_upload_bytes,
+                "max_decoded_pixels": eff_max_decoded_pixels,
+                "max_decoded_frames": eff_max_decoded_frames,
+                "max_concurrent_ocr": eff_max_concurrent_ocr,
+                "ocr_timeout_seconds": eff_ocr_timeout_seconds,
+            },
+            "ttl_seconds": ttl_seconds,
+            "in_memory_only": True,
+        }
+
     @app.post("/deidentify")
     async def deidentify(
+        request: Request,
         file: UploadFile = File(...),  # noqa: B008
         ocr_mode: OcrMode | None = Query(default=None),  # noqa: B008
         strict_full_image: bool = Query(default=False),
@@ -534,47 +1205,74 @@ def create_app(
         ).strip().lower() or "rapidocr"
         if requested_mode == "noop" and not noop_allowed:
             raise HTTPException(status_code=400, detail="noop OCR mode is disabled")
-        raw_bytes = await file.read()
+
+        content_length = request.headers.get("content-length", "").strip()
+        if content_length:
+            try:
+                if int(content_length) > eff_max_upload_bytes:
+                    raise HTTPException(
+                        status_code=413,
+                        detail="Upload exceeds maximum allowed size",
+                    )
+            except ValueError:
+                pass
+
+        buf = bytearray()
+        while True:
+            chunk = await file.read(UPLOAD_CHUNK_BYTES)
+            if not chunk:
+                break
+            buf.extend(chunk)
+            if len(buf) > eff_max_upload_bytes:
+                raise HTTPException(
+                    status_code=413,
+                    detail="Upload exceeds maximum allowed size",
+                )
+        raw_bytes = bytes(buf)
+
         try:
             key = load_project_key()
         except InvalidProjectKeyError:
-            held = evaluate_quarantine_gate(
-                "case_unkeyed",
-                profile,
-                [QuarantineReason.MISSING_OR_INVALID_KEY],
+            settled = _settle_quarantine(
+                ds=None,
+                key=None,
+                reason=QuarantineReason.MISSING_OR_INVALID_KEY,
+                action="key_check",
+                tag_category="crypto_key",
+                modality="",
+                ocr_label="unkeyed",
+                started_at=time.monotonic(),
             )
-            store.put_quarantine(held, [])
-            return {
-                **held.model_dump(),
-                "has_preview": False,
-                "diff_summary": None,
-                "ttl_seconds": ttl_seconds,
-                "banner": DISCLAIMER_BANNER,
-            }
+            if settled is not None:
+                return settled
+            raise HTTPException(status_code=500, detail="Failed to quarantine request") from None
 
         try:
             ds = dcmread(io.BytesIO(raw_bytes))
         except Exception:
-            case_id = hash_case_id(key, f"corrupt:{len(raw_bytes)}")
-            held = evaluate_quarantine_gate(case_id, profile, [QuarantineReason.CORRUPT_INPUT])
-            store.put_quarantine(held, [])
-            return {
-                **held.model_dump(),
-                "has_preview": False,
-                "diff_summary": None,
-                "ttl_seconds": ttl_seconds,
-                "banner": DISCLAIMER_BANNER,
-            }
+            settled = _settle_quarantine(
+                ds=None,
+                key=key,
+                reason=QuarantineReason.CORRUPT_INPUT,
+                action="ingest",
+                tag_category="dicom_parse",
+                modality="",
+                ocr_label="ingest_error",
+                started_at=time.monotonic(),
+            )
+            if settled is not None:
+                return settled
+            raise HTTPException(status_code=500, detail="Failed to quarantine request") from None
 
-        return _process_dataset(ds, ocr_mode=ocr_mode, strict_full_image=strict_full_image)
+        return await _run_guarded(ds, ocr_mode=ocr_mode, strict_full_image=strict_full_image)
 
     @app.post("/demo/synthetic")
-    def demo_synthetic(
+    async def demo_synthetic(
         ocr_mode: OcrMode | None = Query(default=None),  # noqa: B008
         strict_full_image: bool = Query(default=False),
     ) -> dict[str, Any]:
         ds = _make_synthetic_demo_dicom()
-        return _process_dataset(ds, ocr_mode=ocr_mode, strict_full_image=strict_full_image)
+        return await _run_guarded(ds, ocr_mode=ocr_mode, strict_full_image=strict_full_image)
 
     @app.get("/cases/{hashed_case_id}/download")
     def download_clean(hashed_case_id: str) -> Response:

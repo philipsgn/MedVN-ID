@@ -57,7 +57,9 @@ def _audit(
 
 
 def _extract_anchor(ds: Dataset) -> str | None:
-    for keyword in ("PatientID", "StudyInstanceUID", "SOPInstanceUID"):
+    # Instance-scoped storage anchor (SOPInstanceUID first) so multiple instances
+    # from the same patient never overwrite each other; PatientID pseudonym stays in Stage 2.
+    for keyword in ("SOPInstanceUID", "StudyInstanceUID", "PatientID"):
         if keyword in ds:
             value = str(ds.get(keyword, "")).strip()
             if value:

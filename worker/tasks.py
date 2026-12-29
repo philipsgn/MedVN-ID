@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from celery import Celery  # type: ignore[import-untyped]
+from pydicom import dcmread
 
 from meddeid_vn.audit import build_audit_sink_from_env, process_dicom_file
 from meddeid_vn.config import load_profile
@@ -70,12 +71,20 @@ def execute_deid_job(
     except InvalidProjectKeyError:
         key = b""
 
+    modality: str | None = None
+    try:
+        hdr = dcmread(Path(input_path), stop_before_pixels=True)
+        modality = str(hdr.get("Modality", "")).strip().upper() or None
+    except Exception:
+        modality = None
+
     engine: OcrEngine
     try:
         engine, _ = build_ocr_engine_from_env(
             mode=ocr_mode,
             onnx_model_path=onnx_model_path,
             env=mapping,
+            modality=modality,
         )
     except OcrEngineConfigError as exc:
         engine = _FailingOcrEngine(exc)

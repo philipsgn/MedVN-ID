@@ -4,14 +4,7 @@ Record every non-trivial architectural, safety, or governance decision here. Nev
 
 ## ADR Template
 
-```markdown
-### ADR-NNN: Title
-- **Date:** YYYY-MM-DD
-- **Status:** Proposed | Accepted | Superseded by ADR-XXX
-- **Context:** What problem or constraint forced this choice?
-- **Decision:** What was chosen?
-- **Consequences:** Trade-offs, risks, and follow-up obligations.
-```
+Format: `Date`, `Status`, `Context`, `Decision`, `Consequences`.
 
 ---
 
@@ -50,12 +43,11 @@ Record every non-trivial architectural, safety, or governance decision here. Nev
 - **Decision:** Use `AGENTS.md` (no frontmatter) as Single Source of Truth, Antigravity always-on rules in `.agents/rules/`, actionable workflows in `.agents/workflows/`, and a short `CLAUDE.md` redirect. Keep the local multi-project proposal ignored via `.gitignore`.
 - **Consequences:** Uniform Read-First Gate, safety invariants, and mandatory bug-fix doc-sync across tools.
 
-### ADR-006: Independent Verification via Codex CLI & Zero-Bloat Workspace Skills
-- **Date:** 2026-12-19
-- **Status:** Accepted
-- **Context:** Implementing DICOM de-identification and crypto linkage carries high regression risk, while importing bulk 400–3,800-skill libraries bloats agent routing and context. Globally installed `superpowers` and `gravitas` already cover generic TDD, debugging, and verification discipline, and `codex-cli 0.174.0` is available locally.
-- **Decision:** Add 3 focused workspace skills in `.agents/skills/` using the open `SKILL.md` standard shared by Antigravity and Codex (`codex-verify`, `dicom-deid-guard`, `meddeid-architecture-review`). Wire read-only `codex-cli` review (`codex review --uncommitted` and `codex exec -s read-only --ephemeral -C .`) as an independent cross-verification gate before commits, High/Critical bug fixes, and releases.
-- **Consequences:** Adds an independent second-opinion layer alongside `pytest` and `dciodvfy` without context bloat or duplicating `superpowers`/`gravitas`. Does not claim zero defects — findings require agent/human triage, confirmed defects loop through `workflow 03`, and Codex prompts must never contain real PHI or secrets.
+### ADR-006: Independent Verification via Codex CLI & Workspace Skills
+- **Date:** 2026-12-19 | **Status:** Accepted
+- **Context:** DICOM de-identification carries high regression risk, while bulk skill packs bloat context. `superpowers` and `gravitas` already cover generic TDD/debugging, and `codex-cli 0.174.0` is installed locally.
+- **Decision:** Add 3 workspace skills in `.agents/skills/` (`codex-verify`, `dicom-deid-guard`, `meddeid-architecture-review`) and use read-only `codex-cli` review as an independent gate before commits, High/Critical fixes, and releases.
+- **Consequences:** Second-opinion safety layer alongside `pytest`/`dciodvfy` without context bloat. Findings require triage; prompts never contain PHI or secrets.
 
 ### ADR-007: Replace Streamlit with Vite + React + TypeScript Web Platform (`web/`)
 - **Date:** 2026-12-23 (updated 2026-12-25: Nordic Winter Editorial redesign)
@@ -70,3 +62,10 @@ Record every non-trivial architectural, safety, or governance decision here. Nev
 - **Context:** All 3/3 remaining v3 pixel leaks occurred where Vietnamese burn-in text collided with inverted hospital markers (`PA`/`ERECT`/`(L)`). Hospital deployments must stay CPU-first, while portfolio/engineering workflows benefit from an optional GPU-trained detector.
 - **Decision:** Keep `RapidOCR` as the active CPU baseline; add lazy `OnnxBurnInDetector` and `HybridBurnInOcrEngine` in `src/meddeid_vn/pixel.py` plus a leakage-guarded YOLO training pipeline in `ml/` (capping optional Montgomery tuning input to `[:13]`, never touching held-out eval images).
 - **Consequences:** Zero extra required dependencies in core `.venv`; future Kaggle T4 ONNX weights plug cleanly into Stage 3 without altering fail-closed quarantine rules. No mAP or leak improvement is claimed until executed and benchmarked.
+
+### ADR-009: Modality-Aware OCR Routing & Instance-Scoped Case Identity
+- **Date:** 2026-12-29
+- **Status:** Accepted
+- **Context:** In `v4`, CXR-trained `YOLOv8n-ONNX` caused domain shift on `LiverUS-107` GE ultrasound (`3/3` quarantined), and `quarantine.py` anchored `hashed_case_id` on `PatientID`, risking overwrites across multiple instances of one patient.
+- **Decision:** In `auto` mode, resolve `Modality` before OCR init: route `CR`/`DX` to `hybrid_onnx` (when weights exist) and keep `US`/`MG`/`XA`/`RF`/`SC`/`OT` on `RapidOCR v3` until validated per modality. Anchor `hashed_case_id` on `SOPInstanceUID` first (fallback `StudyInstanceUID`, `PatientID`), keeping longitudinal `PatientID` pseudonymization strictly in Stage 2.
+- **Consequences:** Eliminates US domain-shift quarantines and multi-instance storage collisions; requires separate per-modality validation before expanding `HYBRID_AUTO_MODALITIES`.

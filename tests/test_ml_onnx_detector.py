@@ -218,11 +218,17 @@ def test_build_ocr_engine_factory_modes_and_fail_closed(
     with pytest.raises(OcrEngineConfigError):
         build_ocr_engine("unknown_mode")  # type: ignore[arg-type]
 
-    auto_missing, mode_missing = build_ocr_engine_from_env(
-        env={"MEDDEID_OCR_MODE": "auto", "MEDDEID_ONNX_MODEL_PATH": str(tmp_path / "missing.onnx")}
-    )
-    assert isinstance(auto_missing, RapidOcrAdapter)
-    assert mode_missing == "rapidocr"
+    auto_unset, mode_unset = build_ocr_engine_from_env(env={"MEDDEID_OCR_MODE": "auto"})
+    assert isinstance(auto_unset, RapidOcrAdapter)
+    assert mode_unset == "rapidocr"
+
+    with pytest.raises(OcrEngineConfigError, match="auto mode"):
+        build_ocr_engine_from_env(
+            env={
+                "MEDDEID_OCR_MODE": "auto",
+                "MEDDEID_ONNX_MODEL_PATH": str(tmp_path / "missing.onnx"),
+            }
+        )
 
     auto_present, mode_present = build_ocr_engine_from_env(
         env={"MEDDEID_OCR_MODE": "auto", "MEDDEID_ONNX_MODEL_PATH": str(dummy_onnx)}
@@ -323,3 +329,50 @@ def test_onnx_detector_malformed_output_fails_closed() -> None:
         session=_MalformedSession(np.zeros((1, 5, 0), dtype=np.float32)),
     )
     assert empty_ok.detect(np.full((64, 64), 120, dtype=np.uint8)) == []
+
+
+def test_modality_aware_ocr_router_keeps_non_cxr_on_rapidocr(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from meddeid_vn.pixel import HYBRID_AUTO_MODALITIES, resolve_ocr_mode_for_modality
+
+    dummy_onnx = tmp_path / "detector.onnx"
+    dummy_onnx.write_bytes(b"placeholder")
+
+    assert frozenset({"CR", "DX"}) == HYBRID_AUTO_MODALITIES
+    for mod in ("CR", "DX", "cr", "dx"):
+        assert resolve_ocr_mode_for_modality("auto", dummy_onnx, modality=mod) == "hybrid_onnx"
+    for mod in ("US", "MG", "XA", "RF", "SC", "OT"):
+        assert resolve_ocr_mode_for_modality("auto", dummy_onnx, modality=mod) == "rapidocr"
+    assert resolve_ocr_mode_for_modality("auto", dummy_onnx, modality=None) == "hybrid_onnx"
+    assert resolve_ocr_mode_for_modality("auto", None, modality="CR") == "rapidocr"
+    with pytest.raises(OcrEngineConfigError, match="auto mode"):
+        resolve_ocr_mode_for_modality("auto", tmp_path / "missing.onnx", modality="CR")
+    with pytest.raises(OcrEngineConfigError, match="auto mode"):
+        resolve_ocr_mode_for_modality("auto", tmp_path / "missing.onnx", modality="US")
+    assert resolve_ocr_mode_for_modality("hybrid_onnx", dummy_onnx, modality="US") == "hybrid_onnx"
+
+    class _StubDetector:
+        def __init__(self, model_path: str | Path, conf_threshold: float = 0.75) -> None:
+            self.model_path = str(model_path)
+
+        def detect(self, frame: NDArray[Any]) -> list[OcrDetection]:
+            return []
+
+    monkeypatch.setattr("meddeid_vn.pixel.OnnxBurnInDetector", _StubDetector)
+    env = {"MEDDEID_OCR_MODE": "auto", "MEDDEID_ONNX_MODEL_PATH": str(dummy_onnx)}
+    eng_cr, mode_cr = build_ocr_engine_from_env(env=env, modality="CR")
+    assert mode_cr == "hybrid_onnx"
+    assert isinstance(eng_cr, HybridBurnInOcrEngine)
+
+    eng_us, mode_us = build_ocr_engine_from_env(env=env, modality="US")
+    assert mode_us == "rapidocr"
+    assert isinstance(eng_us, RapidOcrAdapter)
+
+    # Invalid MEDDEID_ONNX_CONF_THRESHOLD still fails closed even when routing US to RapidOCR.
+    with pytest.raises(OcrEngineConfigError):
+        build_ocr_engine_from_env(
+            env={**env, "MEDDEID_ONNX_CONF_THRESHOLD": "1.9"},
+            modality="US",
+        )

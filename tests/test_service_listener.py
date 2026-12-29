@@ -406,3 +406,333 @@ def test_api_ocr_config_errors_use_distinct_case_ids_and_reject_free_text_reason
     assert er1["hashed_case_id"] != er2["hashed_case_id"]
     q_ids_after = {item["hashed_case_id"] for item in client.get("/quarantine").json()["items"]}
     assert {er1["hashed_case_id"], er2["hashed_case_id"]}.issubset(q_ids_after)
+
+
+def test_api_same_patient_distinct_sop_uids_do_not_collide(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+
+    from api.app import create_app
+
+    monkeypatch.setenv("MEDDEID_K_PROJECT", TEST_KEY.decode("utf-8"))
+    client = TestClient(create_app(profile_path=PROFILE_PATH, allow_noop_ocr=True))
+
+    ds1 = _make_dicom("CR")
+    ds1.PatientID = "SAME-PAT-001"
+    ds1.SOPInstanceUID = UID("1.2.826.0.1.3680043.8.498.82001")
+    ds2 = _make_dicom("CR")
+    ds2.PatientID = "SAME-PAT-001"
+    ds2.SOPInstanceUID = UID("1.2.826.0.1.3680043.8.498.82002")
+
+    b1 = client.post(
+        "/deidentify?ocr_mode=noop",
+        files={"file": ("i1.dcm", _to_dcm_bytes(ds1), "application/dicom")},
+    ).json()
+    b2 = client.post(
+        "/deidentify?ocr_mode=noop",
+        files={"file": ("i2.dcm", _to_dcm_bytes(ds2), "application/dicom")},
+    ).json()
+    assert b1["status"] == "CLEAN" and b2["status"] == "CLEAN"
+    assert b1["hashed_case_id"] != b2["hashed_case_id"]
+    assert client.get(f"/cases/{b1['hashed_case_id']}/download").status_code == 200
+    assert client.get(f"/cases/{b2['hashed_case_id']}/download").status_code == 200
+    assert (
+        b1["diff_summary"]["pseudonymized_patient_id"]
+        == b2["diff_summary"]["pseudonymized_patient_id"]
+    )
+
+
+def test_api_upload_size_limit_lru_bounds_metrics_and_listener_router(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+
+    from api.app import InMemoryCaseStore, create_app
+    from listener.cstore_server import resolve_listener_ocr_engine
+    from meddeid_vn.models import PipelineStatus, QuarantineReason
+    from meddeid_vn.pixel import HybridBurnInOcrEngine, OcrEngineConfigError, RapidOcrAdapter
+    from meddeid_vn.quarantine import evaluate_quarantine_gate
+
+    monkeypatch.setenv("MEDDEID_K_PROJECT", TEST_KEY.decode("utf-8"))
+
+    # 1. Store LRU eviction (max_entries + max_total_bytes).
+    profile = load_profile(PROFILE_PATH)
+    now = [0.0]
+    lru_store = InMemoryCaseStore(
+        ttl_seconds=900,
+        clock=lambda: now[0],
+        max_entries=2,
+        max_total_bytes=1024,
+    )
+    lru_store.put_clean("c1", b"a" * 300, [])
+    lru_store.put_clean("c2", b"b" * 300, [])
+    # Touch c1 so c2 becomes oldest LRU.
+    assert lru_store.get_clean("c1") is not None
+    lru_store.put_clean("c3", b"c" * 300, [])
+    assert lru_store.get_clean("c2") is None
+    assert lru_store.get_clean("c1") is not None
+    assert lru_store.get_clean("c3") is not None
+    # Inserting a large payload evicts oldest until <= max_total_bytes.
+    lru_store.put_clean("c4", b"d" * 800, [])
+    assert lru_store.stats()["bytes"] <= 1024
+    assert lru_store.get_clean("c4") is not None
+    lru_store.put_quarantine(
+        evaluate_quarantine_gate("q1", profile, [QuarantineReason.CORRUPT_INPUT]),
+        [],
+    )
+    assert lru_store.stats()["entries"] <= 2
+
+    # 2. HTTP 413 oversized upload, decoded pixel bound, and PHI-free /metrics.
+    client = TestClient(
+        create_app(
+            profile_path=PROFILE_PATH,
+            allow_noop_ocr=True,
+            max_upload_bytes=2048,
+            max_decoded_pixels=64 * 64,
+            max_decoded_frames=4,
+        )
+    )
+    too_big = client.post(
+        "/deidentify?ocr_mode=noop",
+        files={"file": ("secret_patient_name.dcm", b"x" * 3072, "application/dicom")},
+    )
+    assert too_big.status_code == 413
+
+    ds_ok = _make_dicom("CR")
+    ds_ok.SOPInstanceUID = UID("1.2.826.0.1.3680043.8.498.83001")
+    ok_bytes = _to_dcm_bytes(ds_ok)
+    assert len(ok_bytes) <= 2048
+    r_ok = client.post(
+        "/deidentify?ocr_mode=noop",
+        files={"file": ("alice_nguyen_secret.dcm", ok_bytes, "application/dicom")},
+    )
+    assert r_ok.status_code == 200
+    assert r_ok.json()["status"] == PipelineStatus.CLEAN.value
+
+    ds_huge_meta = _make_dicom("CR")
+    ds_huge_meta.SOPInstanceUID = UID("1.2.826.0.1.3680043.8.498.83002")
+    ds_huge_meta.Rows = 4096
+    ds_huge_meta.Columns = 4096
+    r_huge = client.post(
+        "/deidentify?ocr_mode=noop",
+        files={"file": ("huge.dcm", _to_dcm_bytes(ds_huge_meta), "application/dicom")},
+    )
+    assert r_huge.status_code == 200
+    assert r_huge.json()["status"] == PipelineStatus.QUARANTINE.value
+    assert "PIXEL_DECODE_OR_OCR_ERROR" in r_huge.json()["reasons"]
+
+    m = client.get("/metrics")
+    assert m.status_code == 200
+    metrics_json = m.json()
+    assert metrics_json["total_processed"] >= 2
+    assert metrics_json["by_status"]["CLEAN"] == 1
+    assert metrics_json["by_status"]["QUARANTINE"] == 1
+    assert metrics_json["by_modality"]["CR"] == 2
+    assert "p50" in metrics_json["latency_ms"] and "p95" in metrics_json["latency_ms"]
+    raw_metrics = m.text
+    assert "alice_nguyen_secret" not in raw_metrics
+    assert r_ok.json()["hashed_case_id"] not in raw_metrics
+
+    # 3. C-STORE listener OCR router forbids noop and routes US -> rapidocr in auto.
+    with pytest.raises(OcrEngineConfigError, match="noop"):
+        resolve_listener_ocr_engine(modality="CR", env={"MEDDEID_OCR_MODE": "noop"})
+
+    dummy_onnx = tmp_path / "model.onnx"
+    dummy_onnx.write_bytes(b"placeholder")
+
+    class _StubDetector:
+        def __init__(self, model_path: str | Path, conf_threshold: float = 0.75) -> None:
+            pass
+
+        def detect(self, frame: object) -> list[object]:
+            return []
+
+    monkeypatch.setattr("meddeid_vn.pixel.OnnxBurnInDetector", _StubDetector)
+    eng_us, mode_us = resolve_listener_ocr_engine(
+        modality="US",
+        env={"MEDDEID_OCR_MODE": "auto", "MEDDEID_ONNX_MODEL_PATH": str(dummy_onnx)},
+    )
+    assert mode_us == "rapidocr" and isinstance(eng_us, RapidOcrAdapter)
+    eng_cr, mode_cr = resolve_listener_ocr_engine(
+        modality="CR",
+        env={"MEDDEID_OCR_MODE": "auto", "MEDDEID_ONNX_MODEL_PATH": str(dummy_onnx)},
+    )
+    assert mode_cr == "hybrid_onnx" and isinstance(eng_cr, HybridBurnInOcrEngine)
+
+
+def test_api_bug005_regressions_opacity_timeout_bounds_capacity_and_reaper(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import time
+
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+
+    from api.app import InMemoryCaseStore, StoreCapacityError, create_app
+    from meddeid_vn.models import AuditRecord, PipelineStatus, QuarantineReason
+    from meddeid_vn.quarantine import evaluate_quarantine_gate
+
+    monkeypatch.setenv("MEDDEID_K_PROJECT", TEST_KEY.decode("utf-8"))
+
+    # 1. Auto mode with missing configured ONNX path must report misconfigured on /health.
+    monkeypatch.setenv("MEDDEID_OCR_MODE", "auto")
+    monkeypatch.setenv("MEDDEID_ONNX_MODEL_PATH", str(tmp_path / "missing.onnx"))
+    c_cfg = TestClient(create_app(profile_path=PROFILE_PATH, allow_noop_ocr=True))
+    assert c_cfg.get("/health").json()["ocr_engine_mode"] == "hybrid_onnx_misconfigured"
+    monkeypatch.delenv("MEDDEID_OCR_MODE", raising=False)
+    monkeypatch.delenv("MEDDEID_ONNX_MODEL_PATH", raising=False)
+
+    # 2. Repeated exact SOPInstanceUID produces distinct opaque retrieval IDs & same study group.
+    client = TestClient(create_app(profile_path=PROFILE_PATH, allow_noop_ocr=True))
+    ds_dup = _make_dicom("CR")
+    ds_dup.SOPInstanceUID = UID("1.2.826.0.1.3680043.8.498.84001")
+    ds_dup.StudyInstanceUID = UID("1.2.826.0.1.3680043.8.498.84000")
+    dup_bytes = _to_dcm_bytes(ds_dup)
+    r1 = client.post(
+        "/deidentify?ocr_mode=noop",
+        files={"file": ("d1.dcm", dup_bytes, "application/dicom")},
+    ).json()
+    r2 = client.post(
+        "/deidentify?ocr_mode=noop",
+        files={"file": ("d2.dcm", dup_bytes, "application/dicom")},
+    ).json()
+    assert r1["hashed_case_id"] != r2["hashed_case_id"]
+    assert r1["study_group_id"] == r2["study_group_id"]
+    assert client.get(f"/cases/{r1['hashed_case_id']}/download").status_code == 200
+    assert client.get(f"/cases/{r2['hashed_case_id']}/download").status_code == 200
+
+    # 3. Empty NumberOfFrames must NOT trigger HTTP 500.
+    ds_empty_nf = _make_dicom("CR")
+    ds_empty_nf.SOPInstanceUID = UID("1.2.826.0.1.3680043.8.498.84002")
+    ds_empty_nf.NumberOfFrames = ""
+    r_nf = client.post(
+        "/deidentify?ocr_mode=noop",
+        files={"file": ("nf.dcm", _to_dcm_bytes(ds_empty_nf), "application/dicom")},
+    )
+    assert r_nf.status_code == 200
+
+    # 4. Spoofed frame count (header says 1, array has 2 frames) beats header bounds check.
+    ds_mf = _make_dicom("CR")
+    ds_mf.SOPInstanceUID = UID("1.2.826.0.1.3680043.8.498.84003")
+    mf_arr = np.full((2, 32, 32), 160, dtype=np.uint8)
+    ds_mf.Rows = 32
+    ds_mf.Columns = 32
+    ds_mf.PixelData = mf_arr.tobytes()
+    ds_mf.NumberOfFrames = 1
+    c_tight = TestClient(
+        create_app(
+            profile_path=PROFILE_PATH,
+            allow_noop_ocr=True,
+            max_decoded_pixels=1024,
+            max_decoded_frames=1,
+        )
+    )
+    r_mf = c_tight.post(
+        "/deidentify?ocr_mode=noop",
+        files={"file": ("mf.dcm", _to_dcm_bytes(ds_mf), "application/dicom")},
+    )
+    assert r_mf.status_code == 200
+    assert r_mf.json()["status"] == "QUARANTINE"
+    assert "PIXEL_DECODE_OR_OCR_ERROR" in r_mf.json()["reasons"]
+
+    # 5. Store capacity protects healthy entries & API quarantines instead of returning CLEAN.
+    tiny_store = InMemoryCaseStore(ttl_seconds=900, max_entries=4, max_total_bytes=200)
+    rec = AuditRecord(
+        action="test",
+        tag_category="meta",
+        hashed_case_id="h1",
+        outcome=PipelineStatus.CLEAN,
+        profile_version="vn_strict_v1@1.0.0",
+    )
+    tiny_store.put_clean("h1", b"a" * 50, [rec])
+    with pytest.raises(StoreCapacityError):
+        tiny_store.put_clean("h2", b"b" * 500, [rec])
+    big_q = evaluate_quarantine_gate(
+        "hq",
+        load_profile(PROFILE_PATH),
+        [QuarantineReason.CORRUPT_INPUT],
+    )
+    tiny_store.put_quarantine(big_q, [rec, rec, rec])
+    assert tiny_store.get_clean("h1") == b"a" * 50
+
+    c_tiny = TestClient(
+        create_app(profile_path=PROFILE_PATH, allow_noop_ocr=True, max_store_bytes=100)
+    )
+    r_tiny = c_tiny.post(
+        "/deidentify?ocr_mode=noop",
+        files={"file": ("tiny.dcm", dup_bytes, "application/dicom")},
+    )
+    assert r_tiny.status_code == 200
+    assert r_tiny.json()["status"] == "QUARANTINE"
+
+    # 6. Timeout race: slow OCR returns QUARANTINE and never later publishes CLEAN.
+    class _SlowOcr:
+        def detect(self, frame: object) -> list[object]:
+            time.sleep(0.25)
+            return []
+
+    monkeypatch.setattr(
+        "api.app.build_ocr_engine_from_env",
+        lambda **_kw: (_SlowOcr(), "slow_stub"),
+    )
+    c_to = TestClient(
+        create_app(profile_path=PROFILE_PATH, allow_noop_ocr=True, ocr_timeout_seconds=0.05)
+    )
+    r_to = c_to.post(
+        "/deidentify?ocr_mode=rapidocr",
+        files={"file": ("slow.dcm", dup_bytes, "application/dicom")},
+    )
+    assert r_to.status_code == 200
+    assert r_to.json()["status"] == "QUARANTINE"
+    time.sleep(0.35)
+    m_to = c_to.get("/metrics").json()
+    assert m_to["total_processed"] == 1
+    assert m_to["by_status"].get("CLEAN", 0) == 0
+    assert m_to["store"]["clean_entries"] == 0
+
+    # 7. Missing-key & corrupt-input quarantines produce distinct IDs + non-empty audits.
+    audit_app = create_app(profile_path=PROFILE_PATH, allow_noop_ocr=True)
+    c_audit = TestClient(audit_app)
+    monkeypatch.delenv("MEDDEID_K_PROJECT", raising=False)
+    mk1 = c_audit.post(
+        "/deidentify?ocr_mode=noop",
+        files={"file": ("m1.dcm", dup_bytes, "application/dicom")},
+    ).json()
+    mk2 = c_audit.post(
+        "/deidentify?ocr_mode=noop",
+        files={"file": ("m2.dcm", dup_bytes, "application/dicom")},
+    ).json()
+    assert mk1["hashed_case_id"] != mk2["hashed_case_id"]
+    assert QuarantineReason.MISSING_OR_INVALID_KEY.value in mk1["reasons"]
+    assert len(audit_app.state.case_store.get_audits(mk1["hashed_case_id"])) >= 1
+    monkeypatch.setenv("MEDDEID_K_PROJECT", TEST_KEY.decode("utf-8"))
+    bad_dcm = c_audit.post(
+        "/deidentify?ocr_mode=noop",
+        files={"file": ("bad.dcm", b"not-a-dicom-file", "application/dicom")},
+    ).json()
+    assert QuarantineReason.CORRUPT_INPUT.value in bad_dcm["reasons"]
+    assert len(audit_app.state.case_store.get_audits(bad_dcm["hashed_case_id"])) >= 1
+
+    # 8. Active TTL reaper clears idle store without any access call.
+    reap_app = create_app(profile_path=PROFILE_PATH, ttl_seconds=0.05, allow_noop_ocr=True)
+    with TestClient(reap_app) as c_reap:
+        monkeypatch.setenv("MEDDEID_K_PROJECT", TEST_KEY.decode("utf-8"))
+        # restore real builder
+        from meddeid_vn.pixel import build_ocr_engine_from_env as _real_builder
+
+        monkeypatch.setattr("api.app.build_ocr_engine_from_env", _real_builder)
+        r_ep = c_reap.post(
+            "/deidentify?ocr_mode=noop",
+            files={"file": ("ep.dcm", dup_bytes, "application/dicom")},
+        ).json()
+        assert r_ep["status"] == "CLEAN"
+        time.sleep(0.25)
+        assert len(reap_app.state.case_store._meta) == 0

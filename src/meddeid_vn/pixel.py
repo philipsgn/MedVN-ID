@@ -375,6 +375,33 @@ def build_ocr_engine(
     raise OcrEngineConfigError(f"Unsupported OCR mode: {mode}")
 
 
+HYBRID_AUTO_MODALITIES = frozenset({"CR", "DX"})
+
+
+def resolve_ocr_mode_for_modality(
+    raw_mode: str,
+    onnx_model_path: str | Path | None,
+    modality: str | None = None,
+) -> OcrMode:
+    """Resolve OCR mode; auto keeps non-CR/DX on RapidOCR and fails closed if weights missing."""
+    normalized_mode = raw_mode.strip().lower() or "rapidocr"
+    raw_path = str(onnx_model_path).strip() if onnx_model_path is not None else ""
+    if normalized_mode == "auto":
+        if raw_path and not Path(raw_path).is_file():
+            raise OcrEngineConfigError("Configured ONNX model file not found in auto mode")
+        norm_mod = modality.strip().upper() if modality else ""
+        if norm_mod and norm_mod not in HYBRID_AUTO_MODALITIES:
+            return "rapidocr"
+        return "hybrid_onnx" if raw_path else "rapidocr"
+    if normalized_mode == "rapidocr":
+        return "rapidocr"
+    if normalized_mode == "hybrid_onnx":
+        return "hybrid_onnx"
+    if normalized_mode == "noop":
+        return "noop"
+    raise OcrEngineConfigError(f"Unsupported OCR mode: {normalized_mode}")
+
+
 def build_ocr_engine_from_env(
     mode: str | None = None,
     onnx_model_path: str | Path | None = None,
@@ -382,6 +409,7 @@ def build_ocr_engine_from_env(
     env: Mapping[str, str] | None = None,
     scan_border_strips: bool = True,
     conf_threshold: float | None = None,
+    modality: str | None = None,
 ) -> tuple[OcrEngine, OcrMode]:
     """Resolve and build a Stage 3 OCR engine from explicit args or environment variables."""
     mapping = env if env is not None else os.environ
@@ -408,21 +436,11 @@ def build_ocr_engine_from_env(
         else:
             resolved_conf = DEFAULT_ONNX_CONF_THRESHOLD
 
-    resolved_mode: OcrMode
-    if raw_mode == "auto":
-        resolved_mode = (
-            "hybrid_onnx"
-            if raw_path is not None and Path(raw_path).is_file()
-            else "rapidocr"
-        )
-    elif raw_mode == "rapidocr":
-        resolved_mode = "rapidocr"
-    elif raw_mode == "hybrid_onnx":
-        resolved_mode = "hybrid_onnx"
-    elif raw_mode == "noop":
-        resolved_mode = "noop"
-    else:
-        raise OcrEngineConfigError(f"Unsupported OCR mode: {raw_mode}")
+    resolved_mode = resolve_ocr_mode_for_modality(
+        raw_mode,
+        raw_path,
+        modality=modality,
+    )
 
     engine = build_ocr_engine(
         mode=resolved_mode,

@@ -319,3 +319,41 @@ def test_execute_deid_job_preserves_legacy_positional_signature(tmp_path: Path) 
     )
     assert res["status"] == "CLEAN"
     assert (out_dir / f"{res['hashed_case_id']}.dcm").exists()
+
+
+def test_execute_deid_job_auto_routes_us_to_rapidocr(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pydicom import dcmread, dcmwrite
+
+    src = _make_synthetic_cr_dicom(tmp_path / "us_auto.dcm")
+    ds = dcmread(src)
+    ds.Modality = "US"
+    dcmwrite(src, ds, enforce_file_format=True)
+
+    dummy_onnx = tmp_path / "detector.onnx"
+    dummy_onnx.write_bytes(b"corrupt-should-not-load-for-us")
+
+    from meddeid_vn.pixel import build_ocr_engine_from_env as real_builder
+
+    seen_modalities: list[str | None] = []
+
+    def _spy_builder(*args: object, **kwargs: object) -> object:
+        seen_modalities.append(kwargs.get("modality"))  # type: ignore[arg-type]
+        return real_builder(*args, **kwargs)
+
+    monkeypatch.setattr("worker.tasks.build_ocr_engine_from_env", _spy_builder)
+    res = execute_deid_job(
+        input_path=str(src),
+        output_dir=str(tmp_path / "clean"),
+        quarantine_dir=str(tmp_path / "q"),
+        profile_path=str(PROFILE_PATH),
+        audit_log_path=str(tmp_path / "audit.jsonl"),
+        ocr_mode=None,
+        onnx_model_path=str(dummy_onnx),
+        env={"MEDDEID_K_PROJECT": TEST_KEY_STR, "MEDDEID_OCR_MODE": "auto"},
+    )
+    assert seen_modalities == ["US"]
+    assert res["status"] in {"CLEAN", "QUARANTINE"}
+    assert "PIXEL_DECODE_OR_OCR_ERROR" not in res["reasons"]

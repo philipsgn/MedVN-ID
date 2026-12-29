@@ -154,3 +154,21 @@ def test_pipeline_quarantines_on_invalid_project_key() -> None:
     assert out is None
     assert result.status is PipelineStatus.QUARANTINE
     assert QuarantineReason.MISSING_OR_INVALID_KEY in result.reasons
+
+
+def test_same_patient_distinct_sop_uids_get_distinct_case_ids() -> None:
+    profile = load_profile(PROFILE_PATH)
+    ds1 = _make_full_synthetic_dicom("CR")
+    ds1.PatientID = "SYNTH-LONG-01"
+    ds1.SOPInstanceUID = UID("1.2.826.0.1.3680043.8.498.51001")
+    ds2 = _make_full_synthetic_dicom("CR")
+    ds2.PatientID = "SYNTH-LONG-01"
+    ds2.SOPInstanceUID = UID("1.2.826.0.1.3680043.8.498.51002")
+
+    out1, res1, _ = run_deid_pipeline(ds1, TEST_KEY, profile, _StubOcr([], []))
+    out2, res2, _ = run_deid_pipeline(ds2, TEST_KEY, profile, _StubOcr([], []))
+
+    assert out1 is not None and out2 is not None
+    assert res1.status is PipelineStatus.CLEAN and res2.status is PipelineStatus.CLEAN
+    assert res1.hashed_case_id != res2.hashed_case_id
+    assert str(out1.PatientID) == str(out2.PatientID)

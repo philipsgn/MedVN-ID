@@ -6,6 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Track 1 hardened core & telemetry (`ADR-009`):** Modality-aware `resolve_ocr_mode_for_modality` (`auto`: `CR`/`DX` → `hybrid_onnx`, `US`/`MG`/`XA`/`RF`/`SC`/`OT` → `rapidocr`), `SOPInstanceUID`-first `hashed_case_id`, FastAPI chunked `413` upload cap (`50 MB`), pixel/frame/concurrency/timeout bounds, thread-safe LRU `InMemoryCaseStore` (`64` / `256 MB`), PHI-free `GET /metrics`, and C-STORE env wiring (forbids `noop`).
 - **Kaggle T4 v2 `v4 Hybrid ONNX` benchmark (`ADR-008`):** Trained disjoint-train `YOLOv8n-ONNX` (`40` ep, `12.25 MB`, `conf=0.75` tuned on `[:13]`); pooled CXR `2/2,000` (CP `[0.01%, 0.36%]`, cluster `[0.00%, 0.25%]`), Mont `0/1,000` (`[0.00%, 0.37%]`, `0/51` lung), NIH `2/1,000`; `LiverUS-107` `3/3` `QUARANTINE` (`v3` for `US`).
 - **ONNX conf threshold & TCIA 2D UI:** Added `DEFAULT_ONNX_CONF_THRESHOLD = 0.75` (`MEDDEID_ONNX_CONF_THRESHOLD` / `--onnx-conf`) matching profile floor per `[:13]` tuning sweep, and exposed `tcia_2d_e2e` on `/benchmark/latest` + Part D in `BenchmarkView.tsx`.
 - **Secondary Real TCIA 2D E2E Eval:** Added `benchmarks/eval_tcia_2d_e2e.py` + `tests/test_tcia_2d_e2e.py` (`69/69` `pytest`); measured all 72 `CR`/`DX`/`MG` files in `Pseudo-PHI-DICOM-Data`: `66/72` `CLEAN` (`[82.74%, 96.88%]`), `6/72` `QUARANTINE` (`[3.12%, 17.26%]`), `239/239` private tags removed (`[98.47%, 100.00%]`), `66/66` TS/Photometric intact, `2/2` multi-image HMAC linkage consistent (`7.18` cases/min CPU).
@@ -15,13 +16,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Governance & AI agents:** `AGENTS.md`, `CLAUDE.md`, `.agents/rules/`, `.agents/workflows/`, `.agents/skills/`, `.gitignore`.
 - **Modular specs (`< 8 KB`):** `README.md`, `docs/*.md` (`ADR-001`–`008`, `BUG_LOG.md`, `CHECKLIST.md`, `BENCHMARK_RESULTS.md`).
 - **Phase 1 scaffold & CI (`Python 3.12` + `uv`):** `.python-version`, `pyproject.toml`, `uv.lock`, `.env.example`, `profiles/vn_strict_v1.yaml` (incl. US ROI geometry tags), `src/meddeid_vn/` (`config.py`, `models.py`, `cli.py`), `tests/test_foundation.py`, `.github/workflows/ci.yml`.
-- **Core pipeline Stages 1–6 (TDD, 37 tests):**
-  - Stage 1 `metadata.py`: recursive whitelist, drops Private/`60xx`/`50xx`/`0088,0200`/free-text/File Meta, sets `0012,0062`/`0012,0063`, `UNKNOWN_TAG_REVIEW`.
-  - Stage 2 `crypto.py`: `HMAC-SHA256` (`LO`≤64, `SH`≤16), consistent negative day shift `k`, `2.25.<dec>` UIDs ≤64, secret-free key validation.
-  - Stage 3 `pixel.py`: US `(0018,6011)`/CXR border/strict ROIs, VN regex (CCCD/BHYT/DOB/labels), `uint8` normalization + `RapidOcrAdapter`, safe-mode zero-fill, multi-frame, 2nd-pass OCR.
-  - Stage 4 `validate.py`: in-memory `dcmwrite`/`dcmread`, shape/dtype/photometric/transfer syntax/markers, optional `dciodvfy`.
-  - Stage 5 `quarantine.py`: fail-closed gate, 2D modality guard, Stages 1–5 orchestrator.
-  - Stage 6 `audit.py` + `cli.py run`: PHI-free `JsonlAuditSink` (audit before emit), hashed filenames, `BatchSummary`, real `RapidOCR` test on `examples_rgb_color.dcm`.
+- **Core pipeline Stages 1–6 (TDD, 37 tests):** `metadata.py` (recursive whitelist, Private/`60xx`/`50xx`/`0088,0200`/File Meta/`0012,0062`/`0012,0063`), `crypto.py` (`HMAC-SHA256`, date shift `k`, `2.25.<dec>` UIDs), `pixel.py` (ROIs, VN regex, `RapidOcrAdapter`, safe-mode, multi-frame, 2nd-pass), `validate.py` (`dcmwrite`/`dcmread`, `dciodvfy`), `quarantine.py` (fail-closed gate, 2D guard), `audit.py` + `cli.py` (PHI-free JSONL, hashed filenames).
 - **Khối 2 benchmark foundation (`benchmarks/` + `tests/test_benchmarks.py`):**
   - `metrics.py` (exact Clopper-Pearson 95% CI, box recall, Anatomical False Redaction Rate + central-lung check).
   - `synthetic_burnin.py` (disjoint `tuning` vs `eval` Vietnamese font/size/PHI pools).
@@ -44,7 +39,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Deterministic non-overlapping 2×N slots (`synthetic_burnin.py`); `pythonpath = ["."]` & `numpy>=1.26` (`pyproject.toml`).
 
 ### Fixed
-- **`BUG-004` (`codex-verify` v4):** Disjoint tuning `bg/fg`/grid (`eval` unchanged), `OnnxBurnInDetector` default `0.75`, `onnx_model_sha256` + conf pooling gate (`_pool_cxr_reports`), `/health` `MEDDEID_ONNX_CONF_THRESHOLD` & corrupt-`auto` parity, `>= 85%` proxy disclosure, exact CIs, and claim wording (`71/71` `pytest`).
+- **`BUG-005` (`codex-verify` Track 1):** Pre-multipart `413`, single-settlement timeout gate, actual multi-frame pixel cap + early decode quarantine, unified `auto` missing-weights + modality-first worker/CLI init, `_case_audits`/review-first shedding/oversized-quarantine guard/lifespan reaper, opaque retrieval IDs, empty `NumberOfFrames`, empty compose ONNX default, and missing-key/corrupt audits (`77/77` `pytest`).
+- **`BUG-004` (`codex-verify` v4):** Disjoint tuning `bg/fg`/grid, `0.75` default, `onnx_model_sha256` pooling gate, `/health` conf parity, `>= 85%` proxy, CIs, claim wording.
 - **`BUG-003` (`codex-verify`):** `max_tuning_cxrs` cap (`[0, 13]`), disjoint train sizes/contrasts, strict cluster sums, corrupt-ONNX `/health` + compose gate, and `_require()`/`dcmread` smoke checks.
 - **`BUG-001`/`BUG-002` (`codex-verify`):** Blocked public `noop` (`400`), wrapped corrupt ONNX init & rejected bad tensors, defaulted `ocr_mode=None`, audited worker/API OCR config errors with unique IDs, allowlisted `reason_code`, restored Celery args, and guarded v3/v4 pooling + CI formatting.
 - Updated `.agents/skills/codex-verify/SKILL.md` for `codex-cli 0.174.0` (`--uncommitted` / PowerShell stdin).

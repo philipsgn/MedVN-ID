@@ -21,7 +21,7 @@ flowchart TD
 | **Ingest** | `.dcm`, DICOMDIR, C-STORE stream, HTTP upload | Parse safely; strip source filename/path; enforce 15-min in-memory TTL on web demo | Corrupt/unreadable file or unsupported modality |
 | **1. Metadata Whitelist** | `pydicom.Dataset`, active profile | Keep only whitelisted tags; remove Private Tags, Overlay `60xx`, Curve `50xx`, Icon `0088,0200`, nested sequences, free text, DICOM SR free text, File Meta leaks; set `0012,0062`, `0012,0063` | Unknown/non-whitelisted tag flagged for manual profile decision |
 | **2. Crypto Linkage** | Filtered dataset, `K_project` | Compute `HMAC-SHA256` PatientID/AccessionNumber obeying VR limits; derive patient date shift `k`; remap UIDs (`2.25.<dec>`) consistently | Missing/invalid `K_project` or VR length violation |
-| **3. Pixel Burn-In** | Pixel array, modality, tags | Determine ROI (US via `SequenceOfUltrasoundRegions` `0018,6011`; CXR border or strict full-image). Resolve engine via `build_ocr_engine_from_env` Factory (`rapidocr`, `hybrid_onnx`, `auto`, `noop`) with VN regex (Name, DOB, CCCD, BHYT). Safe-mode redacts **all** text in ROI. Re-run **2nd-pass OCR**. Update `0028,0301` | Low OCR confidence, any residual text on 2nd-pass OCR, invalid/missing ONNX path, or OCR/decode exception |
+| **3. Pixel Burn-In** | Pixel array, modality, tags | Determine ROI (US via `0018,6011`; CXR border or strict full-image). Resolve modality *before* OCR init via `resolve_ocr_mode_for_modality` (`auto`: `CR`/`DX` -> `hybrid_onnx`, `US`/`MG`/`XA`/`RF`/`SC`/`OT` -> `rapidocr`). VN regex + safe-mode redact **all** text in ROI + **2nd-pass OCR**. Update `0028,0301` | Low OCR confidence, residual text on 2nd-pass OCR, invalid threshold/ONNX path, pixel/frame bounds exceeded, timeout, or OCR exception |
 | **4. Re-encode & Validate** | Modified dataset + pixels | Preserve transfer syntax & photometric interpretation (compressed, multi-frame via `pylibjpeg`/`gdcm`). Re-read output and run `dciodvfy` or equivalent structural check | Re-read failure, frame mismatch, or validation error |
 | **5. Quarantine Gate** | Stage 1–4 status + reason codes | Single fail-closed choke point deciding `CLEAN` vs `QUARANTINE` | Any upstream trigger or missing validation pass |
 | **6. Audit & Emit** | Decision, clean bytes or hold ref | Write **PHI-free** audit record to PostgreSQL (action, tag category, hashed case ID, outcome, reason code, profile version). Emit clean DICOM to MinIO / C-STORE forward or hold in Quarantine Queue | Audit write failure aborts release (fail-closed) |
@@ -54,7 +54,9 @@ flowchart LR
 ```
 
 - **Packaging:** One-command `docker-compose.yml` running FastAPI, React/Nginx web platform (`web/`), Celery worker, Redis, MinIO, and PostgreSQL (`ADR-007`).
-- **Public Demo Safety:** Strictly in-memory processing with 15-minute auto-delete TTL; synthetic/redistributable data only.
+- **Public Demo Safety:** Strictly in-memory, 15m TTL, synthetic/redistributable data only.
+- **API Guardrails & Telemetry (`api/app.py`):** Chunked `413` upload cap (`MEDDEID_MAX_UPLOAD_MB=50`), decoded pixel/frame caps, semaphore + timeout via `run_sync`, thread-safe LRU `InMemoryCaseStore` (`64` entries / `256 MB`, active 15m TTL), and aggregate PHI-free `GET /metrics`.
+- **C-STORE Listener (`listener/cstore_server.py`):** Uses `build_ocr_engine_from_env` (forbids `noop`) and `build_audit_sink_from_env` with audit-before-emit.
 
 ### Web Platform Views (`web/`, Nordic Winter Editorial)
 

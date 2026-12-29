@@ -9,7 +9,7 @@ services:
       MEDDEID_REDIS_URL: redis://redis:6379/0
       MEDDEID_DATABASE_URL: postgresql://${POSTGRES_USER:-meddeid}:${POSTGRES_PASSWORD:-change-me-local-only}@postgres:5432/meddeid
       MEDDEID_OCR_MODE: ${MEDDEID_OCR_MODE:-auto}
-      MEDDEID_ONNX_MODEL_PATH: ${MEDDEID_ONNX_MODEL_PATH:-/app/models/meddeid_burnin_vn_v1.onnx}
+      MEDDEID_ONNX_MODEL_PATH: ${MEDDEID_ONNX_MODEL_PATH:-}
     volumes:
       - ./models:/app/models:ro
     ports:
@@ -38,7 +38,7 @@ services:
       MEDDEID_REDIS_URL: redis://redis:6379/0
       MEDDEID_DATABASE_URL: postgresql://${POSTGRES_USER:-meddeid}:${POSTGRES_PASSWORD:-change-me-local-only}@postgres:5432/meddeid
       MEDDEID_OCR_MODE: ${MEDDEID_OCR_MODE:-auto}
-      MEDDEID_ONNX_MODEL_PATH: ${MEDDEID_ONNX_MODEL_PATH:-/app/models/meddeid_burnin_vn_v1.onnx}
+      MEDDEID_ONNX_MODEL_PATH: ${MEDDEID_ONNX_MODEL_PATH:-}
     volumes:
       - ./models:/app/models:ro
     depends_on:

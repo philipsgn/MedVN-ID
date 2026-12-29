@@ -3,16 +3,24 @@
 from __future__ import annotations
 
 import argparse
+import os
 from collections.abc import Sequence
 from pathlib import Path
 
 from pydantic import ValidationError
+from pydicom import dcmread
 
 from meddeid_vn import __version__
 from meddeid_vn.audit import JsonlAuditSink, export_batch_report, process_dicom_file
 from meddeid_vn.config import load_profile
 from meddeid_vn.crypto import InvalidProjectKeyError, load_project_key
-from meddeid_vn.pixel import OcrEngineConfigError, build_ocr_engine_from_env
+from meddeid_vn.pixel import (
+    OcrEngine,
+    OcrEngineConfigError,
+    OcrMode,
+    build_ocr_engine_from_env,
+    resolve_ocr_mode_for_modality,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -121,14 +129,45 @@ def main(argv: Sequence[str] | None = None) -> int:
             print("ERROR: no input files found")
             return 1
 
+        raw_mode = (
+            args.ocr if args.ocr is not None else os.environ.get("MEDDEID_OCR_MODE", "rapidocr")
+        )
+        env_onnx = os.environ.get("MEDDEID_ONNX_MODEL_PATH", "")
+        raw_onnx = (args.onnx_model or env_onnx).strip() or None
+        file_modalities: list[tuple[Path, str | None]] = []
+        for path in inputs:
+            modality: str | None = None
+            try:
+                hdr = dcmread(path, stop_before_pixels=True)
+                modality = str(hdr.get("Modality", "")).strip().upper() or None
+            except Exception:
+                modality = None
+            file_modalities.append((path, modality))
+
+        engine_cache: dict[OcrMode, OcrEngine] = {}
         try:
-            ocr_engine, _ = build_ocr_engine_from_env(
-                mode=args.ocr,
-                onnx_model_path=args.onnx_model or None,
-            )
+            resolved_plan: list[tuple[Path, OcrMode]] = [
+                (
+                    path,
+                    resolve_ocr_mode_for_modality(
+                        raw_mode,
+                        raw_onnx,
+                        modality=modality,
+                    ),
+                )
+                for path, modality in file_modalities
+            ]
+            for _path, resolved_mode in resolved_plan:
+                if resolved_mode not in engine_cache:
+                    engine, _ = build_ocr_engine_from_env(
+                        mode=resolved_mode,
+                        onnx_model_path=raw_onnx,
+                    )
+                    engine_cache[resolved_mode] = engine
         except OcrEngineConfigError as exc:
             print(f"ERROR: {exc}")
             return 1
+
         sink = JsonlAuditSink(args.audit_log)
         results = [
             process_dicom_file(
@@ -138,11 +177,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 audit_sink=sink,
                 key=key,
                 profile=profile,
-                ocr_engine=ocr_engine,
+                ocr_engine=engine_cache[resolved_mode],
                 strict_full_image=args.strict_full_image,
                 run_dciodvfy=args.run_dciodvfy,
             )
-            for path in inputs
+            for path, resolved_mode in resolved_plan
         ]
         profile_version = f"{profile.profile_id}@{profile.version}"
         clean_n = sum(1 for r in results if r.status.value == "CLEAN")
