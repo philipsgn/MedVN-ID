@@ -1,0 +1,47 @@
+{
+  "schema_version": "1.0.0",
+  "model_filename": "meddeid_burnin_vn_v1.onnx",
+  "sha256": "5f6ea54b0c910badbdbdef5e73a8858e403a78d7e0956a407161b4791e9bfff7",
+  "supported_modalities": [
+    "CR",
+    "DX"
+  ],
+  "unsupported_modalities_fallback": "rapidocr",
+  "conf_threshold": 0.75,
+  "dataset_provenance": {
+    "phi_pool": "TUNING_PHI_VALUES only (zero real patient PHI)",
+    "eval_pool_overlap": false,
+    "train_sizes_disjoint_from_eval": true,
+    "max_tuning_cxrs": 13,
+    "report_source": "latest_report_v4.json",
+    "report_model_sha256_bound": false,
+    "historical_v4_overlap_disclosed": true,
+    "seed": 42
+  },
+  "observed_metrics": [
+    {
+      "cohort": "hybrid_onnx_primary_cxr_synthetic_vn",
+      "n_images": 125,
+      "n_spans": 1000,
+      "unit": "burned-in Vietnamese synthetic PHI span",
+      "emitted_spans": 408,
+      "observed_leaks": 0,
+      "system_level_ci95": [
+        0.0,
+        0.003682083896865671
+      ],
+      "emitted_only_ci95": [
+        0.0,
+        0.009000620919689752
+      ]
+    }
+  ],
+  "limitations": [
+    "Research and operational-support tooling; not a diagnostic device.",
+    "Requires legal review under Nghị định 13/2023/NĐ-CP before clinical use.",
+    "2D scope only (CR/DX routing); US/MG/XA/RF/SC/OT route to RapidOCR v3.",
+    "LiverUS-107 domain shift triggered 3/3 QUARANTINE under hybrid_onnx v4 (Clopper-Pearson 95% CI [29.24%, 100.00%]).",
+    "Legacy v4 report predates BUG-004 tuning split fix and lacks embedded onnx_model_sha256 digest; see docs/BENCHMARK_RESULTS.md.",
+    "Metrics reflect synthetic Vietnamese overlays and reported Clopper-Pearson 95% CIs."
+  ]
+}
