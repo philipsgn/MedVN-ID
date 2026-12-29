@@ -23,21 +23,22 @@ import {
 } from "lucide-react";
 import {
   downloadBatchZip,
-  getDownloadUrl,
+  downloadCleanCase,
   getPreviewUrl,
   runSyntheticDemo,
+  toUserErrorMessage,
   uploadDicom,
   uploadDicomBatch,
 } from "../api";
+import { formatReasonLabel } from "../labels";
 import { HeroGlassPlate } from "./HeroGlassPlate";
-import type { BatchDeidentifyResponse, DeidentifyResponse, OcrMode } from "../types";
+import type { BatchDeidentifyResponse, DeidentifyResponse } from "../types";
 
 interface StudioViewProps {
   onCaseProcessed: () => void;
 }
 
 export function StudioView({ onCaseProcessed }: StudioViewProps) {
-  const [ocrMode, setOcrMode] = useState<OcrMode>("server_default");
   const [strictFullImage, setStrictFullImage] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,12 +57,12 @@ export function StudioView({ onCaseProcessed }: StudioViewProps) {
     setBatchResult(null);
     try {
       if (files.length === 1) {
-        const res = await uploadDicom(files[0], ocrMode, strictFullImage);
+        const res = await uploadDicom(files[0], strictFullImage);
         if (seq !== reqSeqRef.current) return;
         setResult(res);
         setSplitPct(50);
       } else {
-        const res = await uploadDicomBatch(files, ocrMode, strictFullImage);
+        const res = await uploadDicomBatch(files, strictFullImage);
         if (seq !== reqSeqRef.current) return;
         setBatchResult(res);
       }
@@ -70,7 +71,7 @@ export function StudioView({ onCaseProcessed }: StudioViewProps) {
       if (seq !== reqSeqRef.current) return;
       setResult(null);
       setBatchResult(null);
-      setError(err instanceof Error ? err.message : "Upload failed");
+      setError(toUserErrorMessage(err, "Upload failed"));
     } finally {
       if (seq === reqSeqRef.current) {
         setBusy(false);
@@ -85,7 +86,7 @@ export function StudioView({ onCaseProcessed }: StudioViewProps) {
     setResult(null);
     setBatchResult(null);
     try {
-      const res = await runSyntheticDemo(ocrMode, strictFullImage);
+      const res = await runSyntheticDemo(strictFullImage);
       if (seq !== reqSeqRef.current) return;
       setResult(res);
       setSplitPct(50);
@@ -94,7 +95,7 @@ export function StudioView({ onCaseProcessed }: StudioViewProps) {
       if (seq !== reqSeqRef.current) return;
       setResult(null);
       setBatchResult(null);
-      setError(err instanceof Error ? err.message : "Synthetic demo failed");
+      setError(toUserErrorMessage(err, "Synthetic demo failed"));
     } finally {
       if (seq === reqSeqRef.current) {
         setBusy(false);
@@ -138,8 +139,8 @@ export function StudioView({ onCaseProcessed }: StudioViewProps) {
             </h1>
             <div className="flex flex-wrap items-center gap-2">
               <FeaturePill icon={Filter} label="Whitelist" />
-              <FeaturePill icon={Lock} label="HMAC" />
-              <FeaturePill icon={ScanEye} label="2-Pass OCR" />
+              <FeaturePill icon={Lock} label="Linkage" />
+              <FeaturePill icon={ScanEye} label="Pixel Redaction" />
             </div>
           </div>
 
@@ -201,43 +202,13 @@ export function StudioView({ onCaseProcessed }: StudioViewProps) {
           </label>
         </div>
 
-        {/* Slender Icon Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-1">
-          <div className="inline-flex items-center gap-1 rounded-full bg-[#143D2B]/[0.05] p-1">
-            {(["server_default", "rapidocr", "hybrid_onnx"] as const).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => setOcrMode(mode)}
-                aria-pressed={ocrMode === mode}
-                title={
-                  mode === "server_default"
-                    ? "Use server-configured MEDDEID_OCR_MODE"
-                    : mode === "rapidocr"
-                      ? "Run border-canvas RapidOCR + mandatory 2nd-pass check"
-                      : "Run RapidOCR + optional YOLOv8n ONNX detector (fail-closed if missing)"
-                }
-                className={`cursor-pointer fg-press min-h-[34px] inline-flex items-center gap-1.5 rounded-full px-3.5 text-xs font-mono-tech ${
-                  ocrMode === mode
-                    ? "bg-white text-[#143D2B] font-semibold shadow-xs"
-                    : "text-[#52635B] hover:text-[#141C18]"
-                }`}
-              >
-                <ScanEye className="h-3.5 w-3.5" strokeWidth={1.6} />
-                {mode === "server_default"
-                  ? "Default"
-                  : mode === "rapidocr"
-                    ? "RapidOCR"
-                    : "Hybrid ONNX"}
-              </button>
-            ))}
-          </div>
-
+        {/* Slender Scan Option */}
+        <div className="flex flex-wrap items-center justify-end gap-3 px-1">
           <button
             type="button"
             onClick={() => setStrictFullImage((v) => !v)}
             aria-pressed={strictFullImage}
-            title="Expand OCR scan beyond 12% borders and US (0018,6011) regions"
+            title="Scan entire image area instead of borders only"
             className={`cursor-pointer fg-press min-h-[36px] inline-flex items-center gap-2 rounded-full border px-4 text-xs font-medium ${
               strictFullImage
                 ? "border-[#143D2B]/35 bg-[#143D2B] text-[#FAF7F2]"
@@ -387,20 +358,25 @@ export function StudioView({ onCaseProcessed }: StudioViewProps) {
                     key={reason}
                     className="rounded-full border border-[#9E1B32]/25 bg-[#9E1B32]/10 px-2.5 py-0.5 text-[10px] font-mono-tech text-[#7F1528]"
                   >
-                    {reason}
+                    {formatReasonLabel(reason)}
                   </span>
                 ))}
               </div>
             )}
 
             {result.status === "CLEAN" && (
-              <a
-                href={getDownloadUrl(result.hashed_case_id)}
+              <button
+                type="button"
+                onClick={() => {
+                  void downloadCleanCase(result.hashed_case_id).catch((err: unknown) => {
+                    setError(toUserErrorMessage(err, "Download failed"));
+                  });
+                }}
                 className="cursor-pointer fg-press min-h-[44px] inline-flex items-center justify-center gap-2 rounded-full bg-[#143D2B] hover:bg-[#1E563D] px-5 text-xs font-medium text-[#FAF7F2]"
               >
                 <Download className="h-4 w-4 text-[#E5C170]" strokeWidth={1.6} />
                 Download .dcm
-              </a>
+              </button>
             )}
           </aside>
         </section>
@@ -436,7 +412,7 @@ export function StudioView({ onCaseProcessed }: StudioViewProps) {
                     if (!batchResult.batch_token) return;
                     void downloadBatchZip(batchResult.batch_id, batchResult.batch_token).catch(
                       (err: unknown) => {
-                        setError(err instanceof Error ? err.message : "Download failed");
+                        setError(toUserErrorMessage(err, "Download failed"));
                       },
                     );
                   }}
@@ -507,7 +483,7 @@ export function StudioView({ onCaseProcessed }: StudioViewProps) {
                     <td className="py-2 pr-3">{item.status}</td>
                     <td className="py-2 pr-3">{item.private_tags_dropped}</td>
                     <td className="py-2 text-[#7F1528]">
-                      {item.reasons.length > 0 ? item.reasons.join(", ") : "—"}
+                      {item.reasons.length > 0 ? item.reasons.map(formatReasonLabel).join(", ") : "—"}
                     </td>
                   </tr>
                 ))}

@@ -87,17 +87,22 @@ def run_smoke_checks(
         "Nghị định 13/2023/NĐ-CP" in str(health.get("banner", "")),
         "Health banner missing Nghị định 13/2023/NĐ-CP notice",
     )
-    ocr_mode = health.get("ocr_engine_mode")
     _require(
-        ocr_mode in {"rapidocr", "hybrid_onnx"},
-        f"Unexpected or misconfigured ocr_engine_mode: {ocr_mode!r}",
+        "ocr_engine_mode" not in health,
+        "Public /health must not expose internal ocr_engine_mode",
     )
 
-    # Check 2: public noop bypass stays blocked (HTTP 400).
+    # Check 2: client engine override stays blocked (HTTP 400) & /metrics hides engine mode.
     noop_resp = api_client.post("/demo/synthetic?ocr_mode=noop")
     _require(
         noop_resp.status_code == 400,
-        f"Expected HTTP 400 for noop, got {noop_resp.status_code}",
+        f"Expected HTTP 400 for client ocr_mode override, got {noop_resp.status_code}",
+    )
+    metrics_resp = api_client.get("/metrics")
+    _require(metrics_resp.status_code == 200, f"/metrics returned {metrics_resp.status_code}")
+    _require(
+        "by_ocr_mode" not in metrics_resp.json(),
+        "Public /metrics must not expose internal by_ocr_mode",
     )
 
     # Check 3: synthetic Vietnamese demo runs cleanly without broken OCR or leaked PHI.
@@ -190,7 +195,7 @@ def run_smoke_checks(
 
     return {
         "ok": True,
-        "ocr_engine_mode": ocr_mode,
+        "engine_hidden": True,
         "noop_blocked": True,
         "synthetic_demo_status": demo_status,
         "clean_dicom_verified": clean_dicom_verified,

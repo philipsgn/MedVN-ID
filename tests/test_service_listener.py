@@ -78,7 +78,7 @@ def test_api_health_includes_disclaimer_banner_and_ttl() -> None:
     assert resp.status_code == 200
     body = resp.json()
     assert body["status"] == "ok"
-    assert body["ocr_engine_mode"] == "rapidocr"
+    assert "ocr_engine_mode" not in body
     assert body["ttl_seconds"] == 900
     assert "Nghị định 13/2023/NĐ-CP" in body["banner"]
 
@@ -93,6 +93,7 @@ def test_api_deidentify_clean_download_and_ttl_eviction(
     from api.app import create_app
 
     monkeypatch.setenv("MEDDEID_K_PROJECT", TEST_KEY.decode("utf-8"))
+    monkeypatch.setenv("MEDDEID_OCR_MODE", "noop")
     now = [100.0]
     client = TestClient(
         create_app(
@@ -105,7 +106,7 @@ def test_api_deidentify_clean_download_and_ttl_eviction(
 
     payload = _to_dcm_bytes(_make_dicom("CR"))
     resp = client.post(
-        "/deidentify?ocr_mode=noop",
+        "/deidentify",
         files={"file": ("NGUYEN_VAN_PHI.dcm", payload, "application/dicom")},
     )
     assert resp.status_code == 200
@@ -136,13 +137,14 @@ def test_api_quarantine_list_and_manual_review(
     from api.app import create_app
 
     monkeypatch.setenv("MEDDEID_K_PROJECT", TEST_KEY.decode("utf-8"))
+    monkeypatch.setenv("MEDDEID_OCR_MODE", "noop")
     client = TestClient(
         create_app(profile_path=PROFILE_PATH, ttl_seconds=900, allow_noop_ocr=True)
     )
 
     payload = _to_dcm_bytes(_make_dicom("CT"))
     resp = client.post(
-        "/deidentify?ocr_mode=noop",
+        "/deidentify",
         files={"file": ("SYNTH_CT_UNSUPPORTED.dcm", payload, "application/dicom")},
     )
     assert resp.status_code == 200
@@ -240,6 +242,7 @@ def test_api_cors_synthetic_demo_previews_and_benchmark_risk(
     tcia_path.write_text(json.dumps({"files_evaluated": 72}), encoding="utf-8")
 
     monkeypatch.setenv("MEDDEID_K_PROJECT", TEST_KEY.decode("utf-8"))
+    monkeypatch.setenv("MEDDEID_OCR_MODE", "noop")
     client = TestClient(
         create_app(
             profile_path=PROFILE_PATH,
@@ -255,7 +258,7 @@ def test_api_cors_synthetic_demo_previews_and_benchmark_risk(
     assert health.status_code == 200
     assert health.headers.get("access-control-allow-origin") == "http://localhost:5173"
 
-    demo = client.post("/demo/synthetic?ocr_mode=noop")
+    demo = client.post("/demo/synthetic")
     assert demo.status_code == 200
     body = demo.json()
     assert body["status"] == "CLEAN"
@@ -289,10 +292,11 @@ def test_api_hybrid_onnx_missing_model_fails_closed_to_quarantine(
     from api.app import create_app
 
     monkeypatch.setenv("MEDDEID_K_PROJECT", TEST_KEY.decode("utf-8"))
+    monkeypatch.setenv("MEDDEID_OCR_MODE", "hybrid_onnx")
     monkeypatch.delenv("MEDDEID_ONNX_MODEL_PATH", raising=False)
     client = TestClient(create_app(profile_path=PROFILE_PATH, ttl_seconds=900))
 
-    resp = client.post("/demo/synthetic?ocr_mode=hybrid_onnx")
+    resp = client.post("/demo/synthetic")
     assert resp.status_code == 200
     body = resp.json()
     assert body["status"] == "QUARANTINE"
@@ -314,36 +318,72 @@ def test_api_blocks_noop_by_default_and_honors_env_ocr_mode(
     monkeypatch.delenv("MEDDEID_ONNX_MODEL_PATH", raising=False)
     client = TestClient(create_app(profile_path=PROFILE_PATH, ttl_seconds=900))
 
-    assert client.post("/demo/synthetic?ocr_mode=noop").status_code == 400
-    assert (
-        client.post(
-            "/deidentify?ocr_mode=noop",
-            files={"file": ("synth.dcm", _to_dcm_bytes(_make_dicom("CR")), "application/dicom")},
-        ).status_code
-        == 400
-    )
+    # Client-supplied ocr_mode overrides are rejected on every public endpoint.
+    cr_bytes = _to_dcm_bytes(_make_dicom("CR"))
+    for override in ("noop", "rapidocr", "hybrid_onnx"):
+        assert client.post(f"/demo/synthetic?ocr_mode={override}").status_code == 400
+        assert (
+            client.post(
+                f"/deidentify?ocr_mode={override}",
+                files={"file": ("synth.dcm", cr_bytes, "application/dicom")},
+            ).status_code
+            == 400
+        )
+        assert (
+            client.post(
+                f"/deidentify/batch?ocr_mode={override}",
+                files=[("files", ("synth.dcm", cr_bytes, "application/dicom"))],
+            ).status_code
+            == 400
+        )
+    assert client.post("/demo/synthetic?OCR_MODE=rapidocr").status_code == 400
+    for field_name, field_val in (("ocr_mode", "noop"), ("OCR_MODE", "rapidocr")):
+        r_single_form = client.post(
+            "/deidentify",
+            files={"file": ("synth.dcm", cr_bytes, "application/dicom")},
+            data={field_name: field_val},
+        )
+        assert r_single_form.status_code == 400
+        assert "server-side" in r_single_form.json()["detail"]
 
-    # Env mode hybrid_onnx without model must be honored (not overridden by rapidocr default).
+        r_batch_form = client.post(
+            "/deidentify/batch",
+            files=[("files", ("synth.dcm", cr_bytes, "application/dicom"))],
+            data={field_name: field_val},
+        )
+        assert r_batch_form.status_code == 400
+        assert "server-side" in r_batch_form.json()["detail"]
+
+    # Unauthorized server-side noop must report degraded without leaking engine names.
+    monkeypatch.setenv("MEDDEID_OCR_MODE", "noop")
+    h_noop = client.get("/health").json()
+    assert h_noop["status"] == "degraded"
+    assert "ocr_engine_mode" not in h_noop
+    assert client.post("/demo/synthetic").status_code == 400
+
+    # Env mode hybrid_onnx without model must report degraded (not overridden by rapidocr default).
     monkeypatch.setenv("MEDDEID_OCR_MODE", "hybrid_onnx")
-    assert client.get("/health").json()["ocr_engine_mode"] == "hybrid_onnx_misconfigured"
+    h_miss = client.get("/health").json()
+    assert h_miss["status"] == "degraded"
+    assert "ocr_engine_mode" not in h_miss
 
-    # Corrupt existing ONNX file must also report misconfigured on /health.
+    # Corrupt existing ONNX file must also report degraded on /health.
     corrupt_onnx = tmp_path / "corrupt.onnx"
     corrupt_onnx.write_bytes(b"corrupt-protobuf-bytes")
     monkeypatch.setenv("MEDDEID_ONNX_MODEL_PATH", str(corrupt_onnx))
-    assert client.get("/health").json()["ocr_engine_mode"] == "hybrid_onnx_misconfigured"
+    assert client.get("/health").json()["status"] == "degraded"
 
     # auto mode with corrupt existing ONNX must fail health readiness too.
     monkeypatch.setenv("MEDDEID_OCR_MODE", "auto")
-    assert client.get("/health").json()["ocr_engine_mode"] == "hybrid_onnx_misconfigured"
+    assert client.get("/health").json()["status"] == "degraded"
 
-    # Invalid MEDDEID_ONNX_CONF_THRESHOLD must report misconfigured across all valid modes.
+    # Invalid MEDDEID_ONNX_CONF_THRESHOLD must report degraded across all valid modes.
     monkeypatch.delenv("MEDDEID_ONNX_MODEL_PATH", raising=False)
     for bad_conf in ("invalid", "1.5"):
         monkeypatch.setenv("MEDDEID_ONNX_CONF_THRESHOLD", bad_conf)
         for mode in ("rapidocr", "auto", "hybrid_onnx"):
             monkeypatch.setenv("MEDDEID_OCR_MODE", mode)
-            assert client.get("/health").json()["ocr_engine_mode"] == "hybrid_onnx_misconfigured"
+            assert client.get("/health").json()["status"] == "degraded"
     monkeypatch.delenv("MEDDEID_ONNX_CONF_THRESHOLD", raising=False)
     monkeypatch.setenv("MEDDEID_OCR_MODE", "hybrid_onnx")
     monkeypatch.setenv("MEDDEID_ONNX_MODEL_PATH", str(corrupt_onnx))
@@ -364,6 +404,7 @@ def test_api_ocr_config_errors_use_distinct_case_ids_and_reject_free_text_reason
     from api.app import create_app
 
     monkeypatch.setenv("MEDDEID_K_PROJECT", TEST_KEY.decode("utf-8"))
+    monkeypatch.setenv("MEDDEID_OCR_MODE", "hybrid_onnx")
     monkeypatch.delenv("MEDDEID_ONNX_MODEL_PATH", raising=False)
     client = TestClient(create_app(profile_path=PROFILE_PATH, ttl_seconds=900))
 
@@ -373,11 +414,11 @@ def test_api_ocr_config_errors_use_distinct_case_ids_and_reject_free_text_reason
     ds2.SOPInstanceUID = UID("1.2.826.0.1.3680043.8.498.81002")
 
     r1 = client.post(
-        "/deidentify?ocr_mode=hybrid_onnx",
+        "/deidentify",
         files={"file": ("a.dcm", _to_dcm_bytes(ds1), "application/dicom")},
     ).json()
     r2 = client.post(
-        "/deidentify?ocr_mode=hybrid_onnx",
+        "/deidentify",
         files={"file": ("b.dcm", _to_dcm_bytes(ds2), "application/dicom")},
     ).json()
     assert r1["hashed_case_id"] != r2["hashed_case_id"]
@@ -396,11 +437,11 @@ def test_api_ocr_config_errors_use_distinct_case_ids_and_reject_free_text_reason
     e2 = _make_dicom("CR")
     e2.SOPInstanceUID = ""
     er1 = client.post(
-        "/deidentify?ocr_mode=hybrid_onnx",
+        "/deidentify",
         files={"file": ("e1.dcm", _to_dcm_bytes(e1), "application/dicom")},
     ).json()
     er2 = client.post(
-        "/deidentify?ocr_mode=hybrid_onnx",
+        "/deidentify",
         files={"file": ("e2.dcm", _to_dcm_bytes(e2), "application/dicom")},
     ).json()
     assert er1["hashed_case_id"] != er2["hashed_case_id"]
@@ -418,6 +459,7 @@ def test_api_same_patient_distinct_sop_uids_do_not_collide(
     from api.app import create_app
 
     monkeypatch.setenv("MEDDEID_K_PROJECT", TEST_KEY.decode("utf-8"))
+    monkeypatch.setenv("MEDDEID_OCR_MODE", "noop")
     client = TestClient(create_app(profile_path=PROFILE_PATH, allow_noop_ocr=True))
 
     ds1 = _make_dicom("CR")
@@ -428,11 +470,11 @@ def test_api_same_patient_distinct_sop_uids_do_not_collide(
     ds2.SOPInstanceUID = UID("1.2.826.0.1.3680043.8.498.82002")
 
     b1 = client.post(
-        "/deidentify?ocr_mode=noop",
+        "/deidentify",
         files={"file": ("i1.dcm", _to_dcm_bytes(ds1), "application/dicom")},
     ).json()
     b2 = client.post(
-        "/deidentify?ocr_mode=noop",
+        "/deidentify",
         files={"file": ("i2.dcm", _to_dcm_bytes(ds2), "application/dicom")},
     ).json()
     assert b1["status"] == "CLEAN" and b2["status"] == "CLEAN"
@@ -489,6 +531,7 @@ def test_api_upload_size_limit_lru_bounds_metrics_and_listener_router(
     assert lru_store.stats()["entries"] <= 2
 
     # 2. HTTP 413 oversized upload, decoded pixel bound, and PHI-free /metrics.
+    monkeypatch.setenv("MEDDEID_OCR_MODE", "noop")
     client = TestClient(
         create_app(
             profile_path=PROFILE_PATH,
@@ -499,7 +542,7 @@ def test_api_upload_size_limit_lru_bounds_metrics_and_listener_router(
         )
     )
     too_big = client.post(
-        "/deidentify?ocr_mode=noop",
+        "/deidentify",
         files={"file": ("secret_patient_name.dcm", b"x" * 3072, "application/dicom")},
     )
     assert too_big.status_code == 413
@@ -509,7 +552,7 @@ def test_api_upload_size_limit_lru_bounds_metrics_and_listener_router(
     ok_bytes = _to_dcm_bytes(ds_ok)
     assert len(ok_bytes) <= 2048
     r_ok = client.post(
-        "/deidentify?ocr_mode=noop",
+        "/deidentify",
         files={"file": ("alice_nguyen_secret.dcm", ok_bytes, "application/dicom")},
     )
     assert r_ok.status_code == 200
@@ -520,7 +563,7 @@ def test_api_upload_size_limit_lru_bounds_metrics_and_listener_router(
     ds_huge_meta.Rows = 4096
     ds_huge_meta.Columns = 4096
     r_huge = client.post(
-        "/deidentify?ocr_mode=noop",
+        "/deidentify",
         files={"file": ("huge.dcm", _to_dcm_bytes(ds_huge_meta), "application/dicom")},
     )
     assert r_huge.status_code == 200
@@ -530,6 +573,7 @@ def test_api_upload_size_limit_lru_bounds_metrics_and_listener_router(
     m = client.get("/metrics")
     assert m.status_code == 200
     metrics_json = m.json()
+    assert "by_ocr_mode" not in metrics_json
     assert metrics_json["total_processed"] >= 2
     assert metrics_json["by_status"]["CLEAN"] == 1
     assert metrics_json["by_status"]["QUARANTINE"] == 1
@@ -582,12 +626,13 @@ def test_api_bug005_regressions_opacity_timeout_bounds_capacity_and_reaper(
 
     monkeypatch.setenv("MEDDEID_K_PROJECT", TEST_KEY.decode("utf-8"))
 
-    # 1. Auto mode with missing configured ONNX path must report misconfigured on /health.
+    # 1. Auto mode with missing configured ONNX path must report degraded on /health.
     monkeypatch.setenv("MEDDEID_OCR_MODE", "auto")
     monkeypatch.setenv("MEDDEID_ONNX_MODEL_PATH", str(tmp_path / "missing.onnx"))
     c_cfg = TestClient(create_app(profile_path=PROFILE_PATH, allow_noop_ocr=True))
-    assert c_cfg.get("/health").json()["ocr_engine_mode"] == "hybrid_onnx_misconfigured"
-    monkeypatch.delenv("MEDDEID_OCR_MODE", raising=False)
+    assert c_cfg.get("/health").json()["status"] == "degraded"
+    assert "ocr_engine_mode" not in c_cfg.get("/health").json()
+    monkeypatch.setenv("MEDDEID_OCR_MODE", "noop")
     monkeypatch.delenv("MEDDEID_ONNX_MODEL_PATH", raising=False)
 
     # 2. Repeated exact SOPInstanceUID produces distinct opaque retrieval IDs & same study group.
@@ -597,11 +642,11 @@ def test_api_bug005_regressions_opacity_timeout_bounds_capacity_and_reaper(
     ds_dup.StudyInstanceUID = UID("1.2.826.0.1.3680043.8.498.84000")
     dup_bytes = _to_dcm_bytes(ds_dup)
     r1 = client.post(
-        "/deidentify?ocr_mode=noop",
+        "/deidentify",
         files={"file": ("d1.dcm", dup_bytes, "application/dicom")},
     ).json()
     r2 = client.post(
-        "/deidentify?ocr_mode=noop",
+        "/deidentify",
         files={"file": ("d2.dcm", dup_bytes, "application/dicom")},
     ).json()
     assert r1["hashed_case_id"] != r2["hashed_case_id"]
@@ -614,7 +659,7 @@ def test_api_bug005_regressions_opacity_timeout_bounds_capacity_and_reaper(
     ds_empty_nf.SOPInstanceUID = UID("1.2.826.0.1.3680043.8.498.84002")
     ds_empty_nf.NumberOfFrames = ""
     r_nf = client.post(
-        "/deidentify?ocr_mode=noop",
+        "/deidentify",
         files={"file": ("nf.dcm", _to_dcm_bytes(ds_empty_nf), "application/dicom")},
     )
     assert r_nf.status_code == 200
@@ -636,7 +681,7 @@ def test_api_bug005_regressions_opacity_timeout_bounds_capacity_and_reaper(
         )
     )
     r_mf = c_tight.post(
-        "/deidentify?ocr_mode=noop",
+        "/deidentify",
         files={"file": ("mf.dcm", _to_dcm_bytes(ds_mf), "application/dicom")},
     )
     assert r_mf.status_code == 200
@@ -667,7 +712,7 @@ def test_api_bug005_regressions_opacity_timeout_bounds_capacity_and_reaper(
         create_app(profile_path=PROFILE_PATH, allow_noop_ocr=True, max_store_bytes=100)
     )
     r_tiny = c_tiny.post(
-        "/deidentify?ocr_mode=noop",
+        "/deidentify",
         files={"file": ("tiny.dcm", dup_bytes, "application/dicom")},
     )
     assert r_tiny.status_code == 200
@@ -687,7 +732,7 @@ def test_api_bug005_regressions_opacity_timeout_bounds_capacity_and_reaper(
         create_app(profile_path=PROFILE_PATH, allow_noop_ocr=True, ocr_timeout_seconds=0.05)
     )
     r_to = c_to.post(
-        "/deidentify?ocr_mode=rapidocr",
+        "/deidentify",
         files={"file": ("slow.dcm", dup_bytes, "application/dicom")},
     )
     assert r_to.status_code == 200
@@ -703,11 +748,11 @@ def test_api_bug005_regressions_opacity_timeout_bounds_capacity_and_reaper(
     c_audit = TestClient(audit_app)
     monkeypatch.delenv("MEDDEID_K_PROJECT", raising=False)
     mk1 = c_audit.post(
-        "/deidentify?ocr_mode=noop",
+        "/deidentify",
         files={"file": ("m1.dcm", dup_bytes, "application/dicom")},
     ).json()
     mk2 = c_audit.post(
-        "/deidentify?ocr_mode=noop",
+        "/deidentify",
         files={"file": ("m2.dcm", dup_bytes, "application/dicom")},
     ).json()
     assert mk1["hashed_case_id"] != mk2["hashed_case_id"]
@@ -715,7 +760,7 @@ def test_api_bug005_regressions_opacity_timeout_bounds_capacity_and_reaper(
     assert len(audit_app.state.case_store.get_audits(mk1["hashed_case_id"])) >= 1
     monkeypatch.setenv("MEDDEID_K_PROJECT", TEST_KEY.decode("utf-8"))
     bad_dcm = c_audit.post(
-        "/deidentify?ocr_mode=noop",
+        "/deidentify",
         files={"file": ("bad.dcm", b"not-a-dicom-file", "application/dicom")},
     ).json()
     assert QuarantineReason.CORRUPT_INPUT.value in bad_dcm["reasons"]
@@ -730,7 +775,7 @@ def test_api_bug005_regressions_opacity_timeout_bounds_capacity_and_reaper(
 
         monkeypatch.setattr("api.app.build_ocr_engine_from_env", _real_builder)
         r_ep = c_reap.post(
-            "/deidentify?ocr_mode=noop",
+            "/deidentify",
             files={"file": ("ep.dcm", dup_bytes, "application/dicom")},
         ).json()
         assert r_ep["status"] == "CLEAN"
@@ -752,6 +797,7 @@ def test_api_batch_atomic_study_zip_linkage_and_token_guard(
     from api.app import create_app
 
     monkeypatch.setenv("MEDDEID_K_PROJECT", TEST_KEY.decode("utf-8"))
+    monkeypatch.setenv("MEDDEID_OCR_MODE", "noop")
     app = create_app(
         profile_path=PROFILE_PATH,
         allow_noop_ocr=True,
@@ -774,7 +820,7 @@ def test_api_batch_atomic_study_zip_linkage_and_token_guard(
     ds_v2.SOPInstanceUID = UID("1.2.826.0.1.3680043.8.498.85021")
 
     resp = client.post(
-        "/deidentify/batch?ocr_mode=noop",
+        "/deidentify/batch",
         files=[
             ("files", ("secret_visit1_name.dcm", _to_dcm_bytes(ds_v1), "application/dicom")),
             ("files", ("secret_visit2_name.dcm", _to_dcm_bytes(ds_v2), "application/dicom")),
@@ -840,7 +886,7 @@ def test_api_batch_atomic_study_zip_linkage_and_token_guard(
     ds_ct = _make_dicom("CT")
     ds_ct.SOPInstanceUID = UID("1.2.826.0.1.3680043.8.498.85031")
     mixed = client.post(
-        "/deidentify/batch?ocr_mode=noop",
+        "/deidentify/batch",
         files=[
             ("files", ("ok.dcm", _to_dcm_bytes(ds_v1), "application/dicom")),
             ("files", ("ct_3d.dcm", _to_dcm_bytes(ds_ct), "application/dicom")),
@@ -859,7 +905,7 @@ def test_api_batch_atomic_study_zip_linkage_and_token_guard(
 
     # 3. Duplicate or missing SOPInstanceUID inside one batch fails closed atomically.
     dup = client.post(
-        "/deidentify/batch?ocr_mode=noop",
+        "/deidentify/batch",
         files=[
             ("files", ("a.dcm", _to_dcm_bytes(ds_v1), "application/dicom")),
             ("files", ("b.dcm", _to_dcm_bytes(ds_v1), "application/dicom")),
@@ -871,7 +917,7 @@ def test_api_batch_atomic_study_zip_linkage_and_token_guard(
     ds_no_sop = _make_dicom("CR")
     del ds_no_sop["SOPInstanceUID"]
     no_sop = client.post(
-        "/deidentify/batch?ocr_mode=noop",
+        "/deidentify/batch",
         files=[
             ("files", ("n1.dcm", _to_dcm_bytes(ds_no_sop), "application/dicom")),
             ("files", ("n2.dcm", _to_dcm_bytes(ds_no_sop), "application/dicom")),
@@ -885,7 +931,7 @@ def test_api_batch_atomic_study_zip_linkage_and_token_guard(
     ds_mod.Modality = "SECRET_ID_MOD"
     ds_mod.SOPInstanceUID = UID("1.2.826.0.1.3680043.8.498.85041")
     bad_mod = client.post(
-        "/deidentify/batch?ocr_mode=noop",
+        "/deidentify/batch",
         files=[("files", ("m.dcm", _to_dcm_bytes(ds_mod), "application/dicom"))],
     ).json()
     assert bad_mod["status"] == "QUARANTINE"
@@ -895,7 +941,7 @@ def test_api_batch_atomic_study_zip_linkage_and_token_guard(
     ds_old.StudyDate = "00010101"
     ds_old.SOPInstanceUID = UID("1.2.826.0.1.3680043.8.498.85051")
     old_resp = client.post(
-        "/deidentify/batch?ocr_mode=noop",
+        "/deidentify/batch",
         files=[("files", ("o.dcm", _to_dcm_bytes(ds_old), "application/dicom"))],
     )
     assert old_resp.status_code == 200
@@ -903,7 +949,7 @@ def test_api_batch_atomic_study_zip_linkage_and_token_guard(
 
     # 3c. Single-visit clean batch reports delta_days_preserved = None (not unverified True).
     one = client.post(
-        "/deidentify/batch?ocr_mode=noop",
+        "/deidentify/batch",
         files=[("files", ("one.dcm", _to_dcm_bytes(ds_v1), "application/dicom"))],
     ).json()
     assert one["status"] == "CLEAN"
@@ -912,7 +958,7 @@ def test_api_batch_atomic_study_zip_linkage_and_token_guard(
 
     # 4. File-count cap (400) and pre-multipart total-byte cap (413).
     too_many = client.post(
-        "/deidentify/batch?ocr_mode=noop",
+        "/deidentify/batch",
         files=[
             ("files", (f"f{i}.dcm", _to_dcm_bytes(ds_v1), "application/dicom")) for i in range(4)
         ],
@@ -920,7 +966,7 @@ def test_api_batch_atomic_study_zip_linkage_and_token_guard(
     assert too_many.status_code == 400
 
     too_big = client.post(
-        "/deidentify/batch?ocr_mode=noop",
+        "/deidentify/batch",
         files=[("files", ("big.dcm", b"x" * 20_000, "application/dicom"))],
     )
     assert too_big.status_code == 413

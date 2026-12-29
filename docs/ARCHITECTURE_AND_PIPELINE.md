@@ -59,14 +59,12 @@ flowchart LR
 - **Storage & Async Worker (`src/meddeid_vn/storage.py`, `audit.py`, `worker/tasks.py`):** Isolated `raw`/`clean`/`quarantine` zones (`LocalStorageSink` symlink/root/temp guards, `MinioStorageSink` `secure=True` default + `max_bytes`), `PostgresQuarantineStore` (`LIMIT`, allowlisted `resolve()`, preserves resolved history), and `execute_deid_object_job` (audit-before-emit, `require_postgres`, `raw_deleted`/`quarantine_persisted` tracking, blocks env `noop`).
 - **C-STORE Listener (`listener/cstore_server.py`):** Uses `build_ocr_engine_from_env` (forbids `noop`) and `build_audit_sink_from_env` with audit-before-emit.
 
-### Web Platform Views (`web/`, Nordic Winter Editorial)
+### Web Platform Views (`web/`, Nordic Winter Editorial, `ADR-010`)
 
-- **Main Operational Platform (`/` — zero engineering links shown):**
-  1. **De-ID Workspace (Default):** Drag-and-drop `.dcm` upload, 1-click synthetic Vietnamese phantom demo, obsidian Radiology Viewing Bay with champagne before/after split-slider, PHI-free audit receipt, and Clean DICOM download.
+- **Production UI (zero backend, model, or engineering exposure):**
+  1. **De-ID Workspace (Default):** Drag-and-drop `.dcm` single or batch upload, 1-click synthetic demo, optional `Full Scan` toggle, obsidian Radiology Viewing Bay with before/after split-slider, PHI-free audit receipt, and Clean DICOM / batch `.zip` download.
   2. **Quarantine Desk:** Manual review workflow for held cases (approve/reject with reason code, logged PHI-free).
-- **Direct-URL Engineering Console (hidden from main nav; `/engineering`):**
-  3. **Pipeline & AI Models (`/engineering/models`):** 6-stage Data Engineering topology, infra stack, CPU `RapidOCR v3`, and optional Kaggle T4 `YOLOv8n` ONNX detector (`ml/`, pending run).
-  4. **System Verification (`/engineering/verification`):** QA ledger with metadata baselines, pixel v3 Clopper-Pearson 95% CI, and `LiverUS-107` multi-frame US results (RSNA CTP not executed).
+- **Public API Engine Lock-Down (`api/app.py`):** Public endpoints (`/deidentify`, `/deidentify/batch`, `/demo/synthetic`, `/jobs/deidentify`) reject client `ocr_mode` overrides (`HTTP 400`) and always run the server-managed engine (`MEDDEID_OCR_MODE` / `auto`). `/health` reports only `status` (`ok`/`degraded`), and `/metrics` omits internal `by_ocr_mode`.
 
 ---
 

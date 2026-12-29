@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, CheckCircle2, RefreshCw, ShieldAlert, Tag, X } from "lucide-react";
-import { fetchQuarantine, submitQuarantineReview } from "../api";
+import { fetchQuarantine, submitQuarantineReview, toUserErrorMessage } from "../api";
+import { formatReasonLabel, formatReviewReasonLabel } from "../labels";
 import type { QuarantineItem } from "../types";
 
 interface QuarantineViewProps {
@@ -48,7 +49,7 @@ export function QuarantineView({ onQueueChanged }: QuarantineViewProps) {
       await load();
       onQueueChanged();
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : "Failed");
+      setFeedback(toUserErrorMessage(err, "Unable to submit review"));
     } finally {
       setBusyId(null);
     }
@@ -82,7 +83,7 @@ export function QuarantineView({ onQueueChanged }: QuarantineViewProps) {
         >
           {REASON_CODES.map((code) => (
             <option key={code} value={code}>
-              {code}
+              {formatReviewReasonLabel(code)}
             </option>
           ))}
         </select>
@@ -122,7 +123,7 @@ export function QuarantineView({ onQueueChanged }: QuarantineViewProps) {
                       key={r}
                       className="rounded-full border border-[#9E1B32]/25 bg-[#9E1B32]/10 px-2.5 py-0.5 text-[10px] font-mono-tech text-[#7F1528]"
                     >
-                      {r}
+                      {formatReasonLabel(r)}
                     </span>
                   ))}
                 </div>

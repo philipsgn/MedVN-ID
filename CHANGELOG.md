@@ -16,6 +16,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Phase 1–3 foundation, benchmarks & web:** Governance (`AGENTS.md`, `.agents/`), `pyproject.toml`/`uv.lock` (`Python 3.12`), Stages 1–6 (`metadata`/`crypto`/`pixel`/`validate`/`quarantine`/`audit`/`cli`), `benchmarks/` (`metrics.py` CP & cluster CI, `baselines.py`, `run_full_benchmark.py`, `verify_risk_profile.py`), v3 canvas OCR (`3/2,000`, `3/3` `LiverUS-107 CLEAN`), Nordic Winter `web/` SPA, C-STORE, Celery/PG, `Dockerfile`, `docker-compose.yml`, `smoke_e2e_docker.py`.
 
 ### Changed
+- **Production UI & API lock-down (`ADR-010`):** Removed `/engineering/*`, `PipelineModelsView`, `BenchmarkView`, OCR engine selector, dev offline hint, and `by_ocr_mode`/`ocr_engine_mode` from public UI/`/health`/`/metrics`. Public endpoints reject client `ocr_mode` overrides (`HTTP 400`, case-insensitive) and run the server-managed engine (`auto`); `/health` reports `degraded` on engine misconfig.
 - Added `"Not a legal compliance solution"` banner (`web/src/App.tsx`); adopted closed AI loop (Max-2-Loops cap, 5-line report, Balanced `codex-verify`); verified public dataset licenses & deterministic 2×N slots (`synthetic_burnin.py`).
 
 ### Fixed

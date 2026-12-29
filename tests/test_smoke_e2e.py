@@ -28,7 +28,7 @@ def test_smoke_e2e_checks_pass_against_fastapi_app(monkeypatch: pytest.MonkeyPat
     summary = run_smoke_checks(client, web_client=None)
 
     assert summary["ok"] is True
-    assert summary["ocr_engine_mode"] == "rapidocr"
+    assert summary["engine_hidden"] is True
     assert summary["noop_blocked"] is True
     assert summary["synthetic_demo_status"] in {"CLEAN", "QUARANTINE"}
     assert summary["ct_quarantine_verified"] is True

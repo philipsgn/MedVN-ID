@@ -472,6 +472,7 @@ def test_api_persistence_boundary_and_async_jobs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("MEDDEID_K_PROJECT", _TEST_KEY)
+    monkeypatch.setenv("MEDDEID_OCR_MODE", "noop")
     raw_bytes = _make_dicom_bytes()
 
     # Default memory mode MUST refuse /jobs/deidentify and /jobs/{id} with 403.
@@ -481,7 +482,7 @@ def test_api_persistence_boundary_and_async_jobs(
         assert h["persistence_mode"] == "memory"
         assert h["in_memory_only"] is True
         res = client.post(
-            "/jobs/deidentify?ocr_mode=noop",
+            "/jobs/deidentify",
             files={"file": ("patient_secret.dcm", raw_bytes, "application/dicom")},
         )
         assert res.status_code == 403
@@ -508,7 +509,7 @@ def test_api_persistence_boundary_and_async_jobs(
         assert h["in_memory_only"] is False
 
         r1 = client.post(
-            "/jobs/deidentify?ocr_mode=noop",
+            "/jobs/deidentify",
             files={"file": ("NGUYEN_VAN_A.dcm", raw_bytes, "application/dicom")},
             headers={"Idempotency-Key": "req-001"},
         )
@@ -526,7 +527,7 @@ def test_api_persistence_boundary_and_async_jobs(
 
         # Replay with same Idempotency-Key and same payload does not re-dispatch.
         r2 = client.post(
-            "/jobs/deidentify?ocr_mode=noop",
+            "/jobs/deidentify",
             files={"file": ("NGUYEN_VAN_A.dcm", raw_bytes, "application/dicom")},
             headers={"Idempotency-Key": "req-001"},
         )
@@ -537,16 +538,33 @@ def test_api_persistence_boundary_and_async_jobs(
 
         # Reusing Idempotency-Key with DIFFERENT strict_full_image returns 409 Conflict.
         r_strict = client.post(
-            "/jobs/deidentify?ocr_mode=noop&strict_full_image=true",
+            "/jobs/deidentify?strict_full_image=true",
             files={"file": ("NGUYEN_VAN_A.dcm", raw_bytes, "application/dicom")},
             headers={"Idempotency-Key": "req-001"},
         )
         assert r_strict.status_code == 409
 
+        # Client ocr_mode override MUST be rejected with 400 (query & multipart).
+        assert (
+            client.post(
+                "/jobs/deidentify?ocr_mode=noop",
+                files={"file": ("NGUYEN_VAN_A.dcm", raw_bytes, "application/dicom")},
+            ).status_code
+            == 400
+        )
+        for field_name, field_val in (("ocr_mode", "noop"), ("OCR_MODE", "rapidocr")):
+            r_job_form = client.post(
+                "/jobs/deidentify",
+                files={"file": ("NGUYEN_VAN_A.dcm", raw_bytes, "application/dicom")},
+                data={field_name: field_val},
+            )
+            assert r_job_form.status_code == 400
+            assert "server-side" in r_job_form.json()["detail"]
+
         # Reusing Idempotency-Key with DIFFERENT payload returns 409 Conflict.
         other_bytes = _make_dicom_bytes(patient_id="SYN-T3-OTHER")
         r_conflict = client.post(
-            "/jobs/deidentify?ocr_mode=noop",
+            "/jobs/deidentify",
             files={"file": ("OTHER.dcm", other_bytes, "application/dicom")},
             headers={"Idempotency-Key": "req-001"},
         )
@@ -559,7 +577,7 @@ def test_api_persistence_boundary_and_async_jobs(
 
         # Invalid multipart returns 400.
         bad = client.post(
-            "/jobs/deidentify?ocr_mode=noop",
+            "/jobs/deidentify",
             content=b"not multipart",
             headers={"Content-Type": "multipart/form-data; boundary=xyz"},
         )
@@ -567,7 +585,7 @@ def test_api_persistence_boundary_and_async_jobs(
 
         # Oversized upload rejected pre-multipart with 413.
         too_big = client.post(
-            "/jobs/deidentify?ocr_mode=noop",
+            "/jobs/deidentify",
             files={"file": ("big.dcm", b"0" * (len(raw_bytes) + 8192), "application/dicom")},
         )
         assert too_big.status_code == 413
@@ -596,7 +614,7 @@ def test_api_persistence_boundary_and_async_jobs(
     with TestClient(no_storage_app) as client:
         assert client.get("/health").json()["shared_storage_configured"] is False
         res = client.post(
-            "/jobs/deidentify?ocr_mode=noop",
+            "/jobs/deidentify",
             files={"file": ("x.dcm", raw_bytes, "application/dicom")},
         )
         assert res.status_code == 503
@@ -621,7 +639,7 @@ def test_api_persistence_boundary_and_async_jobs(
     )
     with TestClient(noisy_app) as client:
         res = client.post(
-            "/jobs/deidentify?ocr_mode=noop",
+            "/jobs/deidentify",
             files={"file": ("x.dcm", raw_bytes, "application/dicom")},
         )
         assert res.status_code == 200
@@ -653,7 +671,7 @@ def test_api_persistence_boundary_and_async_jobs(
         )
         with TestClient(bad_app) as client:
             res = client.post(
-                "/jobs/deidentify?ocr_mode=noop",
+                "/jobs/deidentify",
                 files={"file": ("x.dcm", raw_bytes, "application/dicom")},
             )
             assert res.status_code == 200
@@ -674,7 +692,7 @@ def test_api_persistence_boundary_and_async_jobs(
     )
     with TestClient(fail_app) as client:
         res = client.post(
-            "/jobs/deidentify?ocr_mode=noop",
+            "/jobs/deidentify",
             files={"file": ("x.dcm", raw_bytes, "application/dicom")},
         )
         assert res.status_code == 503

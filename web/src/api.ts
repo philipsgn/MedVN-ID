@@ -1,19 +1,45 @@
 import type {
   BatchDeidentifyResponse,
-  BenchmarkLatestResponse,
   DeidentifyResponse,
   HealthResponse,
-  MetricsResponse,
-  OcrMode,
   QuarantineListResponse,
 } from "./types";
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") || "/api";
 
+export class UserFacingError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UserFacingError";
+  }
+}
+
+export function toUserErrorMessage(err: unknown, fallback: string): string {
+  return err instanceof UserFacingError ? err.message : fallback;
+}
+
+function statusErrorMessage(status: number): string {
+  switch (status) {
+    case 400:
+      return "Request could not be processed";
+    case 403:
+      return "Action not available";
+    case 404:
+      return "Item not found or expired";
+    case 409:
+      return "Duplicate request conflict";
+    case 413:
+      return "File exceeds size limit";
+    case 503:
+      return "Service temporarily unavailable";
+    default:
+      return "Unable to complete request";
+  }
+}
+
 async function parseJson<T>(res: Response): Promise<T> {
   if (!res.ok) {
-    const text = await res.text();
-    throw new Error(text || `HTTP ${res.status}`);
+    throw new UserFacingError(statusErrorMessage(res.status));
   }
   return (await res.json()) as T;
 }
@@ -24,7 +50,6 @@ export async function fetchHealth(): Promise<HealthResponse> {
 
 export async function uploadDicom(
   file: File,
-  ocrMode: OcrMode,
   strictFullImage: boolean,
 ): Promise<DeidentifyResponse> {
   const form = new FormData();
@@ -32,9 +57,6 @@ export async function uploadDicom(
   const qs = new URLSearchParams({
     strict_full_image: String(strictFullImage),
   });
-  if (ocrMode !== "server_default") {
-    qs.set("ocr_mode", ocrMode);
-  }
   return parseJson<DeidentifyResponse>(
     await fetch(`${API_BASE}/deidentify?${qs.toString()}`, {
       method: "POST",
@@ -44,15 +66,11 @@ export async function uploadDicom(
 }
 
 export async function runSyntheticDemo(
-  ocrMode: OcrMode,
   strictFullImage: boolean,
 ): Promise<DeidentifyResponse> {
   const qs = new URLSearchParams({
     strict_full_image: String(strictFullImage),
   });
-  if (ocrMode !== "server_default") {
-    qs.set("ocr_mode", ocrMode);
-  }
   return parseJson<DeidentifyResponse>(
     await fetch(`${API_BASE}/demo/synthetic?${qs.toString()}`, {
       method: "POST",
@@ -66,6 +84,22 @@ export function getPreviewUrl(hashedCaseId: string, stage: "before" | "after"): 
 
 export function getDownloadUrl(hashedCaseId: string): string {
   return `${API_BASE}/cases/${encodeURIComponent(hashedCaseId)}/download`;
+}
+
+export async function downloadCleanCase(hashedCaseId: string): Promise<void> {
+  const res = await fetch(getDownloadUrl(hashedCaseId), { method: "GET" });
+  if (!res.ok) {
+    throw new UserFacingError(statusErrorMessage(res.status));
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${hashedCaseId}.dcm`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }
 
 export async function fetchQuarantine(): Promise<QuarantineListResponse> {
@@ -86,13 +120,8 @@ export async function submitQuarantineReview(
   );
 }
 
-export async function fetchBenchmarkLatest(): Promise<BenchmarkLatestResponse> {
-  return parseJson<BenchmarkLatestResponse>(await fetch(`${API_BASE}/benchmark/latest`));
-}
-
 export async function uploadDicomBatch(
   files: File[],
-  ocrMode: OcrMode,
   strictFullImage: boolean,
 ): Promise<BatchDeidentifyResponse> {
   const form = new FormData();
@@ -102,9 +131,6 @@ export async function uploadDicomBatch(
   const qs = new URLSearchParams({
     strict_full_image: String(strictFullImage),
   });
-  if (ocrMode !== "server_default") {
-    qs.set("ocr_mode", ocrMode);
-  }
   return parseJson<BatchDeidentifyResponse>(
     await fetch(`${API_BASE}/deidentify/batch?${qs.toString()}`, {
       method: "POST",
@@ -119,7 +145,7 @@ export async function downloadBatchZip(batchId: string, batchToken: string): Pro
     headers: { "X-Batch-Token": batchToken },
   });
   if (!res.ok) {
-    throw new Error(`HTTP ${res.status}`);
+    throw new UserFacingError(statusErrorMessage(res.status));
   }
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
@@ -130,8 +156,4 @@ export async function downloadBatchZip(batchId: string, batchToken: string): Pro
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
-}
-
-export async function fetchMetrics(): Promise<MetricsResponse> {
-  return parseJson<MetricsResponse>(await fetch(`${API_BASE}/metrics`));
 }

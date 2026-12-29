@@ -551,7 +551,6 @@ class _MetricsCollector:
                 "by_status": dict(sorted(self._by_status.items())),
                 "by_modality": dict(sorted(self._by_modality.items())),
                 "by_quarantine_reason": dict(sorted(self._by_reason.items())),
-                "by_ocr_mode": dict(sorted(self._by_ocr_mode.items())),
                 "total_private_tags_dropped": self._private_tags_dropped,
                 "latency_ms": {
                     "samples": count,
@@ -723,7 +722,10 @@ def _parse_in_memory_multipart_files(
     for part in msg.iter_parts():
         if part.get_content_disposition() != "form-data":
             continue
-        if part.get_param("name", header="content-disposition") != field_name:
+        part_name = part.get_param("name", header="content-disposition")
+        if isinstance(part_name, str) and part_name.lower() == "ocr_mode":
+            raise ValueError("Engine selection is managed server-side")
+        if part_name != field_name:
             continue
         payload = part.get_payload(decode=True)
         if isinstance(payload, bytes):
@@ -1384,12 +1386,30 @@ def create_app(
                 state_lock=state_lock,
             )
 
+    def _reject_client_ocr_override(request: Request) -> None:
+        if any(key.lower() == "ocr_mode" for key in request.query_params):
+            raise HTTPException(
+                status_code=400,
+                detail="Engine selection is managed server-side",
+            )
+
+    def _ensure_server_engine_allowed() -> None:
+        env_mode = os.environ.get("MEDDEID_OCR_MODE", "rapidocr").strip().lower() or "rapidocr"
+        if env_mode == "noop" and not noop_allowed:
+            raise HTTPException(
+                status_code=400,
+                detail="Server engine configuration is invalid",
+            )
+
     @app.get("/health")
     def health() -> dict[str, Any]:
+        internal_mode = _default_ocr_mode()
+        engine_ready = internal_mode in {"rapidocr", "hybrid_onnx"} or (
+            internal_mode == "noop" and noop_allowed
+        )
         return {
-            "status": "ok",
+            "status": "ok" if engine_ready else "degraded",
             "profile_version": profile_version,
-            "ocr_engine_mode": _default_ocr_mode(),
             "ttl_seconds": ttl_seconds,
             "persistence_mode": eff_persistence_mode,
             "shared_storage_configured": eff_storage_sink is not None,
@@ -1420,14 +1440,16 @@ def create_app(
     async def deidentify(
         request: Request,
         file: UploadFile = File(...),  # noqa: B008
-        ocr_mode: OcrMode | None = Query(default=None),  # noqa: B008
         strict_full_image: bool = Query(default=False),
     ) -> dict[str, Any]:
-        requested_mode = (
-            ocr_mode if ocr_mode is not None else os.environ.get("MEDDEID_OCR_MODE", "rapidocr")
-        ).strip().lower() or "rapidocr"
-        if requested_mode == "noop" and not noop_allowed:
-            raise HTTPException(status_code=400, detail="noop OCR mode is disabled")
+        _reject_client_ocr_override(request)
+        form = await request.form()
+        if any(k.lower() == "ocr_mode" for k in form):
+            raise HTTPException(
+                status_code=400,
+                detail="Engine selection is managed server-side",
+            )
+        _ensure_server_engine_allowed()
 
         content_length = request.headers.get("content-length", "").strip()
         if content_length:
@@ -1487,7 +1509,7 @@ def create_app(
                 return settled
             raise HTTPException(status_code=500, detail="Failed to quarantine request") from None
 
-        return await _run_guarded(ds, ocr_mode=ocr_mode, strict_full_image=strict_full_image)
+        return await _run_guarded(ds, ocr_mode=None, strict_full_image=strict_full_image)
 
     def _run_batch_item(
         raw_bytes: bytes,
@@ -1692,14 +1714,10 @@ def create_app(
     @app.post("/deidentify/batch")
     async def deidentify_batch(
         request: Request,
-        ocr_mode: OcrMode | None = Query(default=None),  # noqa: B008
         strict_full_image: bool = Query(default=False),
     ) -> dict[str, Any]:
-        requested_mode = (
-            ocr_mode if ocr_mode is not None else os.environ.get("MEDDEID_OCR_MODE", "rapidocr")
-        ).strip().lower() or "rapidocr"
-        if requested_mode == "noop" and not noop_allowed:
-            raise HTTPException(status_code=400, detail="noop OCR mode is disabled")
+        _reject_client_ocr_override(request)
+        _ensure_server_engine_allowed()
 
         # Pure in-memory multipart parse (body already capped by _UploadSizeLimitMiddleware).
         body_bytes = await request.body()
@@ -1710,7 +1728,12 @@ def create_app(
                 request.headers.get("content-type", ""),
                 body_bytes,
             )
-        except ValueError:
+        except ValueError as exc:
+            if "server-side" in str(exc):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Engine selection is managed server-side",
+                ) from None
             raise HTTPException(status_code=400, detail="Invalid multipart batch upload") from None
 
         if not raw_items:
@@ -1777,7 +1800,7 @@ def create_app(
                         _run_batch_item,
                         raw_bytes,
                         key,
-                        ocr_mode,
+                        None,
                         strict_full_image,
                     ),
                     timeout=eff_ocr_timeout_seconds,
@@ -2067,9 +2090,9 @@ def create_app(
     @app.post("/jobs/deidentify")
     async def submit_deid_job(
         request: Request,
-        ocr_mode: OcrMode | None = Query(default=None),  # noqa: B008
         strict_full_image: bool = Query(default=False),
     ) -> dict[str, Any]:
+        _reject_client_ocr_override(request)
         if eff_persistence_mode != "postgres":
             raise HTTPException(
                 status_code=403,
@@ -2078,19 +2101,9 @@ def create_app(
         if eff_storage_sink is None:
             raise HTTPException(
                 status_code=503,
-                detail="Shared object storage (MinIO) is not configured for async jobs",
+                detail="Shared object storage is not configured for async jobs",
             )
-        env_ocr_mode = os.environ.get("MEDDEID_OCR_MODE", "").strip().lower()
-        effective_mode = ocr_mode if ocr_mode is not None else _default_ocr_mode()
-        if (
-            ocr_mode == "noop"
-            or (ocr_mode is None and env_ocr_mode == "noop")
-            or effective_mode in {"noop", "noop_disabled"}
-        ) and not noop_allowed:
-            raise HTTPException(
-                status_code=400,
-                detail="ocr_mode=noop is disabled unless MEDDEID_ALLOW_NOOP_OCR=1",
-            )
+        _ensure_server_engine_allowed()
         idem_key = _validate_idempotency_key(request.headers.get("idempotency-key", ""))
 
         body = await request.body()
@@ -2103,7 +2116,12 @@ def create_app(
                 body,
                 field_name="file",
             )
-        except ValueError:
+        except ValueError as exc:
+            if "server-side" in str(exc):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Engine selection is managed server-side",
+                ) from None
             raise HTTPException(status_code=400, detail="Invalid multipart upload") from None
         if len(raw_items) != 1:
             raise HTTPException(
@@ -2118,7 +2136,7 @@ def create_app(
 
         raw_bytes_sha256 = hashlib.sha256(raw_bytes).hexdigest()
         req_fingerprint = hashlib.sha256(
-            f"{raw_bytes_sha256}|{ocr_mode or ''}|{int(strict_full_image)}".encode()
+            f"{raw_bytes_sha256}|{int(strict_full_image)}".encode()
         ).hexdigest()
         reserved_idem = False
         if idem_key is not None:
@@ -2167,7 +2185,7 @@ def create_app(
             try:
                 dispatched = dispatcher(
                     raw_object_key=raw_object_key,
-                    ocr_mode=ocr_mode,
+                    ocr_mode=None,
                     strict_full_image=strict_full_image,
                 )
             except Exception:
@@ -2253,11 +2271,13 @@ def create_app(
 
     @app.post("/demo/synthetic")
     async def demo_synthetic(
-        ocr_mode: OcrMode | None = Query(default=None),  # noqa: B008
+        request: Request,
         strict_full_image: bool = Query(default=False),
     ) -> dict[str, Any]:
+        _reject_client_ocr_override(request)
+        _ensure_server_engine_allowed()
         ds = _make_synthetic_demo_dicom()
-        return await _run_guarded(ds, ocr_mode=ocr_mode, strict_full_image=strict_full_image)
+        return await _run_guarded(ds, ocr_mode=None, strict_full_image=strict_full_image)
 
     @app.get("/cases/{hashed_case_id}/download")
     def download_clean(hashed_case_id: str) -> Response:

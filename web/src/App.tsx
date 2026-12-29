@@ -1,71 +1,22 @@
 import { useCallback, useEffect, useState } from "react";
-import {
-  ArrowLeft,
-  ClipboardCheck,
-  GitBranch,
-  RotateCw,
-  ScanLine,
-  ShieldAlert,
-  ShieldCheck,
-} from "lucide-react";
-import { fetchBenchmarkLatest, fetchHealth, fetchQuarantine } from "./api";
-import { BenchmarkView } from "./components/BenchmarkView";
+import { RotateCw, ScanLine, ShieldAlert, ShieldCheck } from "lucide-react";
+import { fetchHealth, fetchQuarantine } from "./api";
 import { BrandMark } from "./components/BrandMark";
-import { PipelineModelsView } from "./components/PipelineModelsView";
 import { QuarantineView } from "./components/QuarantineView";
 import { SnowfallLayer } from "./components/SnowfallLayer";
 import { StudioView } from "./components/StudioView";
-import type { BenchmarkLatestResponse, EngineeringTab, HealthResponse, NavTab } from "./types";
+import type { HealthResponse, NavTab } from "./types";
 
 const PRIMARY_NAV: Array<{ id: NavTab; label: string; icon: typeof ScanLine }> = [
   { id: "studio", label: "Workspace", icon: ScanLine },
   { id: "quarantine", label: "Quarantine", icon: ShieldAlert },
 ];
 
-const ENGINEERING_NAV: Array<{
-  id: EngineeringTab;
-  label: string;
-  path: string;
-  icon: typeof GitBranch;
-}> = [
-  { id: "pipeline", label: "Models", path: "/engineering/models", icon: GitBranch },
-  { id: "verification", label: "QA", path: "/engineering/verification", icon: ClipboardCheck },
-];
-
-function parseRoute(pathname: string): {
-  mode: "platform" | "engineering";
-  engTab: EngineeringTab;
-} {
-  const clean = pathname.replace(/\/+$/, "") || "/";
-  if (clean === "/engineering" || clean.startsWith("/engineering/")) {
-    return {
-      mode: "engineering",
-      engTab: clean === "/engineering/verification" ? "verification" : "pipeline",
-    };
-  }
-  return { mode: "platform", engTab: "pipeline" };
-}
-
 export default function App() {
-  const [route, setRoute] = useState(() => parseRoute(window.location.pathname));
   const [tab, setTab] = useState<NavTab>("studio");
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
   const [quarantineCount, setQuarantineCount] = useState(0);
-  const [benchmark, setBenchmark] = useState<BenchmarkLatestResponse | null>(null);
-
-  const navigate = useCallback((path: string) => {
-    if (window.location.pathname !== path) {
-      window.history.pushState({}, "", path);
-    }
-    setRoute(parseRoute(path));
-  }, []);
-
-  useEffect(() => {
-    const onPopState = () => setRoute(parseRoute(window.location.pathname));
-    window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
-  }, []);
 
   const refreshMeta = useCallback(async () => {
     try {
@@ -73,8 +24,8 @@ export default function App() {
       setHealth(h);
       setQuarantineCount(q.items.length);
       setApiError(null);
-    } catch (err) {
-      setApiError(err instanceof Error ? err.message : "API unreachable");
+    } catch {
+      setApiError("Service temporarily unavailable");
     }
   }, []);
 
@@ -84,30 +35,8 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [refreshMeta]);
 
-  useEffect(() => {
-    if (route.mode !== "engineering") {
-      return;
-    }
-    let active = true;
-    void fetchBenchmarkLatest()
-      .then((b) => {
-        if (active) {
-          setBenchmark(b);
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setBenchmark(null);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [route.mode]);
-
   const ttlMin = Math.round((health?.ttl_seconds ?? 900) / 60);
-  const isEngineering = route.mode === "engineering";
-  const apiOnline = Boolean(health && !apiError);
+  const apiOnline = Boolean(health && health.status === "ok" && !apiError);
 
   return (
     <div className="min-h-screen bg-[#FAF7F2] text-[#141C18] flex flex-col relative">
@@ -136,10 +65,7 @@ export default function App() {
           <div className="flex items-center justify-start min-w-0">
             <button
               type="button"
-              onClick={() => {
-                navigate("/");
-                setTab("studio");
-              }}
+              onClick={() => setTab("studio")}
               className="flex items-center gap-2.5 text-left cursor-pointer fg-press rounded-full pr-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#143D2B]"
             >
               <BrandMark className="h-9 w-9" />
@@ -154,85 +80,46 @@ export default function App() {
             aria-label="Primary navigation"
             className="col-span-2 md:col-span-1 order-3 md:order-2 flex items-center justify-center gap-1 rounded-full bg-[#143D2B]/[0.05] p-1 justify-self-center w-full md:w-auto"
           >
-            {isEngineering ? (
-              <>
+            {PRIMARY_NAV.map((item) => {
+              const Icon = item.icon;
+              const active = tab === item.id;
+              return (
                 <button
+                  key={item.id}
                   type="button"
-                  onClick={() => {
-                    navigate("/");
-                    setTab("studio");
-                  }}
-                  aria-label="Back to workspace"
-                  className="cursor-pointer fg-press min-h-[36px] inline-flex items-center gap-1.5 rounded-full px-3 text-xs font-medium text-[#52635B] hover:text-[#141C18] hover:bg-white/70"
+                  onClick={() => setTab(item.id)}
+                  aria-current={active ? "page" : undefined}
+                  className={`cursor-pointer fg-press flex-1 md:flex-initial justify-center min-h-[36px] inline-flex items-center gap-1.5 rounded-full px-4 text-xs font-medium ${
+                    active
+                      ? "bg-[#143D2B] text-[#FAF7F2] shadow-sm"
+                      : "text-[#52635B] hover:text-[#141C18] hover:bg-white/70"
+                  }`}
                 >
-                  <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.6} />
-                </button>
-                {ENGINEERING_NAV.map((item) => {
-                  const Icon = item.icon;
-                  const active = route.engTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => navigate(item.path)}
-                      aria-current={active ? "page" : undefined}
-                      className={`cursor-pointer fg-press min-h-[36px] inline-flex items-center gap-1.5 rounded-full px-4 text-xs font-medium ${
+                  <Icon
+                    className={`h-3.5 w-3.5 ${active ? "text-[#E5C170]" : ""}`}
+                    strokeWidth={1.6}
+                  />
+                  <span>{item.label}</span>
+                  {item.id === "quarantine" && quarantineCount > 0 && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-mono-tech leading-none ${
                         active
-                          ? "bg-[#143D2B] text-[#FAF7F2] shadow-sm"
-                          : "text-[#52635B] hover:text-[#141C18] hover:bg-white/70"
+                          ? "bg-[#9E1B32] text-[#FAF7F2]"
+                          : "bg-[#9E1B32]/15 text-[#9E1B32]"
                       }`}
                     >
-                      <Icon
-                        className={`h-3.5 w-3.5 ${active ? "text-[#E5C170]" : ""}`}
-                        strokeWidth={1.6}
-                      />
-                      <span>{item.label}</span>
-                    </button>
-                  );
-                })}
-              </>
-            ) : (
-              PRIMARY_NAV.map((item) => {
-                const Icon = item.icon;
-                const active = tab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setTab(item.id)}
-                    aria-current={active ? "page" : undefined}
-                    className={`cursor-pointer fg-press flex-1 md:flex-initial justify-center min-h-[36px] inline-flex items-center gap-1.5 rounded-full px-4 text-xs font-medium ${
-                      active
-                        ? "bg-[#143D2B] text-[#FAF7F2] shadow-sm"
-                        : "text-[#52635B] hover:text-[#141C18] hover:bg-white/70"
-                    }`}
-                  >
-                    <Icon
-                      className={`h-3.5 w-3.5 ${active ? "text-[#E5C170]" : ""}`}
-                      strokeWidth={1.6}
-                    />
-                    <span>{item.label}</span>
-                    {item.id === "quarantine" && quarantineCount > 0 && (
-                      <span
-                        className={`rounded-full px-1.5 py-0.5 text-[10px] font-mono-tech leading-none ${
-                          active
-                            ? "bg-[#9E1B32] text-[#FAF7F2]"
-                            : "bg-[#9E1B32]/15 text-[#9E1B32]"
-                        }`}
-                      >
-                        {quarantineCount}
-                      </span>
-                    )}
-                  </button>
-                );
-              })
-            )}
+                      {quarantineCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </nav>
 
           {/* Right: Compact Live Dot + Auto-Purge */}
           <div className="flex items-center justify-end order-2 md:order-3">
             <div
-              title={`Files stay in server RAM only and auto-delete after ${ttlMin} minutes.`}
+              title={`Processed items auto-delete after ${ttlMin} minutes.`}
               className="nw-glass-soft rounded-full px-3 min-h-[34px] inline-flex items-center gap-2 text-[11px] font-medium"
             >
               <span
@@ -254,17 +141,12 @@ export default function App() {
           <div className="nw-glass-soft rounded-2xl border border-[#9E1B32]/25 px-4 py-2.5 text-xs text-[#7F1528] flex items-center justify-between gap-3">
             <span className="inline-flex items-center gap-2">
               <ShieldAlert className="h-4 w-4 shrink-0 text-[#9E1B32]" strokeWidth={1.6} />
-              <span>
-                API offline · run{" "}
-                <code className="font-mono-tech bg-white/80 px-1.5 py-0.5 rounded">
-                  .\start_local.bat
-                </code>
-              </span>
+              <span>Service temporarily unavailable</span>
             </span>
             <button
               type="button"
               onClick={() => void refreshMeta()}
-              aria-label="Retry API connection"
+              aria-label="Retry connection"
               className="cursor-pointer fg-press min-h-[32px] min-w-[32px] rounded-full bg-white/80 border border-[#9E1B32]/25 flex items-center justify-center text-[#9E1B32]"
             >
               <RotateCw className="h-3.5 w-3.5" strokeWidth={1.6} />
@@ -272,19 +154,7 @@ export default function App() {
           </div>
         )}
 
-        {isEngineering ? (
-          route.engTab === "pipeline" ? (
-            <PipelineModelsView
-              benchmark={benchmark}
-              onOpenStudio={() => {
-                navigate("/");
-                setTab("studio");
-              }}
-            />
-          ) : (
-            <BenchmarkView benchmark={benchmark} />
-          )
-        ) : tab === "studio" ? (
+        {tab === "studio" ? (
           <StudioView onCaseProcessed={() => void refreshMeta()} />
         ) : (
           <QuarantineView onQueueChanged={() => void refreshMeta()} />
