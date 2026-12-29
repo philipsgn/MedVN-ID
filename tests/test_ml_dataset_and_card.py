@@ -119,13 +119,48 @@ def test_model_card_schema_sha256_and_anti_hype(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="SHA-256 does not match"):
         build_v1_model_card(fake_model, bad_report_path)
 
-    # Matching embedded digest marks report_model_sha256_bound=True.
+    # Matching embedded digest marks report_model_sha256_bound=True and updates limitations.
     ok_report = {**report, "onnx_model_sha256": digest}
     ok_report_path = tmp_path / "ok_report.json"
     ok_report_path.write_text(json.dumps(ok_report), encoding="utf-8")
-    assert build_v1_model_card(fake_model, ok_report_path).dataset_provenance[
-        "report_model_sha256_bound"
-    ] is True
+    risk_report_path = tmp_path / "ok_risk.json"
+    risk_report_path.write_text(
+        json.dumps(
+            {
+                "onnx_model_sha256": digest,
+                "liver_us_107_e2e": [
+                    {"status": "CLEAN"},
+                    {"status": "CLEAN"},
+                    {"status": "CLEAN"},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    bound_card = build_v1_model_card(
+        fake_model,
+        ok_report_path,
+        risk_report_path=risk_report_path,
+    )
+    assert bound_card.dataset_provenance["report_model_sha256_bound"] is True
+    joined_lim = " ".join(bound_card.limitations)
+    assert "embeds matching onnx_model_sha256" in joined_lim
+    assert "lacks embedded" not in joined_lim
+    assert "3/3 (" in joined_lim
+    assert "[29.24%, 100.00%]" in joined_lim
+    assert "CLEAN" in joined_lim
+
+    # Missing, blank, or mismatched risk report digest MUST fail closed.
+    for bad_rk in (
+        {"liver_us_107_e2e": [{"status": "CLEAN"}]},
+        {"onnx_model_sha256": "   "},
+        {"onnx_model_sha256": 12345},
+        {"onnx_model_sha256": "1" * 64},
+    ):
+        bad_risk_path = tmp_path / "bad_risk.json"
+        bad_risk_path.write_text(json.dumps(bad_rk), encoding="utf-8")
+        with pytest.raises(ValueError, match="(?i)risk report"):
+            build_v1_model_card(fake_model, ok_report_path, risk_report_path=bad_risk_path)
 
     # Invalid counts / reversed CIs MUST be rejected.
     with pytest.raises(ValueError, match="emitted_spans"):

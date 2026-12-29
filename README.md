@@ -6,7 +6,7 @@
 
 ## Status
 
-**Phase:** Stages 1–6, benchmarks (`v1–v4`), FastAPI + React/TS SPA (`web/`), C-STORE, and Celery/PG stack ready ([docs/BENCHMARK_RESULTS.md](docs/BENCHMARK_RESULTS.md)). `docker compose config --quiet` passed; live `up` deferred. Local dev: `.\start_local.bat` (`:8000` / `:5173`, synthetic only). See [docs/CHECKLIST.md](docs/CHECKLIST.md).
+**Phase:** Stages 1–6, benchmarks (`v1–v5`), FastAPI + React/TS SPA (`web/`), C-STORE, and Celery/MinIO/PG stack verified ([docs/BENCHMARK_RESULTS.md](docs/BENCHMARK_RESULTS.md)). Live 6-container `docker compose up --build -d` + `smoke_e2e_docker.py` passed (`BUG-008`). Local dev: `.\start_local.bat` (`:8000` / `:5173`, synthetic only). See [docs/CHECKLIST.md](docs/CHECKLIST.md).
 
 ## Observed Headline Results (`vn_strict_v1@1.0.0`, `seed=42`/`1042`, 4-core CPU)
 
@@ -19,9 +19,10 @@ Zero real patient PHI; no **RSNA CTP** comparison claimed (RSNA CTP was not exec
 | Pixel Burn-In (Montgomery v3) | `125` held-out CXRs × `8` VN spans (`n=1,000`) | `1/1,000` (`[0.00%, 0.56%]`); `60.0%` quar; `0/50` lung (`[0.00%, 7.11%]`) | Reported |
 | Pixel Burn-In (NIH CC0 v3) | `125` held-out CXRs × `8` VN spans (`n=1,000`) | Emitted leaks `2/1,000` (`0.2%`, `[0.02%, 0.72%]`); `36.0%` quarantine | Reported |
 | Pooled CXR v3 (`pad=6` + canvas) | `250` CXRs (`n=2,000` spans; 3/3 leaks = marker hits) | System `3/2,000` (`[0.03%, 0.44%]`); emitted `3/1,040` (`[0.06%, 0.84%]`) | **PASS** (system) |
-| Pooled CXR v4 (`+YOLOv8n-ONNX 0.75`) | `250` CXRs (`n=2,000`; disjoint train) | Sys `2/2,000` (`[0.01%, 0.36%]`, cluster `[0.00%, 0.25%]`); Mont `0/1,000` (`[0.00%, 0.37%]`, `0/51` `[0.00%, 6.98%]`); NIH `2/1,000` (`[0.02%, 0.72%]`) | **PASS** (CXR) |
+| Pooled CXR v4 (`+ONNX v2 0.75`) | `250` CXRs (`n=2,000`) | Sys `2/2,000` (`[0.01%, 0.36%]`, cl `[0.00%, 0.25%]`); Mont `0/1,000` (`[0.00%, 0.37%]`); NIH `2/1,000` (`[0.02%, 0.72%]`) | Reported |
+| **Pooled CXR v5 (`+ONNX v3` hard-neg)** | `250` CXRs (`n=2,000`; bound) | **Sys `1/2,000` (`[0.00%, 0.28%]`, cl `[0.00%, 0.15%]`)**; NIH `0/1,000` (`[0.00%, 0.37%]`); Mont `1/1,000` (`[0.00%, 0.56%]`) | **PASS** (CXR) |
 | Real 2D `CR`/`DX`/`MG` E2E (`v3`) | `Pseudo-PHI-DICOM-Data` (`n=72`) | `66/72` `CLEAN` (`[82.74%, 96.88%]`), `239/239` priv (`[98.47%, 100.00%]`), `2/2` HMAC (`[15.81%, 100.00%]`) | **PASS** |
-| Real Multi-Frame US E2E | `LiverUS-107` (`3` GE US, `114` fr.) | `v3`: `3/3` `CLEAN` (`[29.24%, 100.00%]`), `5/5` priv (`[47.82%, 100.00%]`), `2/2` ROI (`[15.81%, 100.00%]`); `v4` quar `3/3` → `v3` | **PASS** (`v3`) |
+| Real Multi-Frame US E2E | `LiverUS-107` (`3` US, `114` fr.) | **`v3`/`v5`: `3/3` `CLEAN` (`[29.24%, 100.00%]`)**, `15/15` priv (`[78.20%, 100.00%]`), `6/6` ROI (`[54.07%, 100.00%]`) | **PASS** (`v3`/`v5`) |
 
 ## Central Claim
 
@@ -67,7 +68,7 @@ Detailed stage contracts, UI screens, and AI engineering workflows live in [docs
 | [docs/ARCHITECTURE_AND_PIPELINE.md](docs/ARCHITECTURE_AND_PIPELINE.md) | 6-stage DICOM pipeline, infra, web platform views, and AI workflow pipeline |
 | [docs/DICOM_PROFILE_AND_CRYPTO.md](docs/DICOM_PROFILE_AND_CRYPTO.md) | Whitelist tags, element-class matrix, HMAC/date-shift/UID specs, key mgmt |
 | [docs/BENCHMARK_PROTOCOL.md](docs/BENCHMARK_PROTOCOL.md) | Datasets, baselines, ablations, metrics, 95% CI rules, failure gallery |
-| [docs/BENCHMARK_RESULTS.md](docs/BENCHMARK_RESULTS.md) | Observed v1–v4 results, TCIA 2D & `LiverUS-107` E2E (95% CI) |
+| [docs/BENCHMARK_RESULTS.md](docs/BENCHMARK_RESULTS.md) | Observed v1–v5 results, TCIA 2D & `LiverUS-107` E2E (95% CI) |
 | [docs/DATASET_CHECKLIST.md](docs/DATASET_CHECKLIST.md) | Download checklist for datasets, lung masks, VN fonts, and baseline tools |
 | [docs/DATA_AND_COMPLIANCE.md](docs/DATA_AND_COMPLIANCE.md) | Data statement, licensing, Nghị định 13/2023/NĐ-CP framing, limitations |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Architecture Decision Records (ADRs) |
@@ -82,7 +83,7 @@ Detailed stage contracts, UI screens, and AI engineering workflows live in [docs
 - **Burn-in OCR:** RapidOCR or PaddleOCR (tuned for Vietnamese diacritics) + regex (Name, DOB, CCCD, thẻ BHYT)
 - **DICOM Listener:** `pynetdicom` (C-STORE receiver & forwarder)
 - **API & Web Platform:** FastAPI + Nordic Winter Editorial SPA (`web/`, Vite/React/TS/Tailwind, `ADR-007`; 15m in-memory TTL)
-- **Stage 3 AI/ML Extension:** Optional Kaggle GPU T4 `YOLOv8n` ONNX detector (`ml/`, `ADR-008`; v2 executed & benchmarked — use `v3` for `US`)
+- **Stage 3 AI/ML Extension:** Optional Kaggle GPU T4 `YOLOv8n` ONNX detector (`ml/`, `ADR-008`; v3 hard-neg trained & `v5` benchmarked, SHA-256 bound)
 - **Queue, Storage & Audit:** Celery + Redis, MinIO, PostgreSQL (PHI-free audit log)
 - **Packaging & QA:** Docker Compose (single-command run), `pytest`, GitHub Actions CI, `dciodvfy` or equivalent structural validation
 

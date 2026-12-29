@@ -9,6 +9,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from benchmarks.metrics import format_ci_pct
+
 _BANNED_CLAIM_SUBSTRINGS: tuple[str, ...] = (
     "0% leak",
     "zero leak",
@@ -51,6 +53,8 @@ class ObservedMetricRecord(BaseModel):
     observed_leaks: int = Field(ge=0)
     system_level_ci95: tuple[float, float]
     emitted_only_ci95: tuple[float, float]
+    system_level_cluster_ci95: tuple[float, float] | None = None
+    emitted_only_cluster_ci95: tuple[float, float] | None = None
 
     @model_validator(mode="after")
     def validate_counts_and_cis(self) -> ObservedMetricRecord:
@@ -58,10 +62,15 @@ class ObservedMetricRecord(BaseModel):
             raise ValueError("emitted_spans cannot exceed n_spans")
         if self.observed_leaks > self.emitted_spans:
             raise ValueError("observed_leaks cannot exceed emitted_spans")
-        for name, (lo, hi) in (
+        for name, pair in (
             ("system_level_ci95", self.system_level_ci95),
             ("emitted_only_ci95", self.emitted_only_ci95),
+            ("system_level_cluster_ci95", self.system_level_cluster_ci95),
+            ("emitted_only_cluster_ci95", self.emitted_only_cluster_ci95),
         ):
+            if pair is None:
+                continue
+            lo, hi = pair
             if not (0.0 <= lo <= hi <= 1.0):
                 raise ValueError(f"{name} must satisfy 0.0 <= lo <= hi <= 1.0")
         _check_no_hype(self.cohort, "cohort")
@@ -102,6 +111,8 @@ def build_v1_model_card(
     model_path: Path | str,
     report_path: Path | str,
     output_path: Path | str | None = None,
+    *,
+    risk_report_path: Path | str | None = None,
 ) -> ModelCard:
     """Build a provenance ModelCard from actual ONNX weights and recorded benchmark JSON."""
     m_path = Path(model_path)
@@ -118,6 +129,17 @@ def build_v1_model_card(
 
     px = report["pixel_1000_span"]
 
+    sys_cl = (
+        _as_ci_pair(px["system_emitted_leak_cluster_ci_95"])
+        if px.get("system_emitted_leak_cluster_ci_95") is not None
+        else None
+    )
+    em_cl = (
+        _as_ci_pair(px["emitted_leak_rate_cluster_ci_95"])
+        if px.get("emitted_leak_rate_cluster_ci_95") is not None
+        else None
+    )
+
     metric = ObservedMetricRecord(
         cohort=f"{report.get('ocr_engine_mode', 'hybrid_onnx')}_primary_cxr_synthetic_vn",
         n_images=int(px["images_evaluated"]),
@@ -127,6 +149,49 @@ def build_v1_model_card(
         observed_leaks=int(px["emitted_leaked"]),
         system_level_ci95=_as_ci_pair(px["system_emitted_leak_vs_all_spans_ci_95"]),
         emitted_only_ci95=_as_ci_pair(px["emitted_leak_rate_ci_95"]),
+        system_level_cluster_ci95=sys_cl,
+        emitted_only_cluster_ci95=em_cl,
+    )
+
+    limitations = [
+        "Research and operational-support tooling; not a diagnostic device.",
+        "Requires legal review under Nghị định 13/2023/NĐ-CP before clinical use.",
+        "2D scope only (CR/DX routing); US/MG/XA/RF/SC/OT route to RapidOCR v3.",
+    ]
+    if risk_report_path is not None:
+        rk_path = Path(risk_report_path)
+        rk: dict[str, Any] = json.loads(rk_path.read_text(encoding="utf-8"))
+        rk_sha = rk.get("onnx_model_sha256")
+        if not isinstance(rk_sha, str) or not rk_sha.strip():
+            raise ValueError("Risk report is missing required onnx_model_sha256 digest")
+        if rk_sha.strip().lower() != model_sha256:
+            raise ValueError("Model SHA-256 does not match risk report onnx_model_sha256")
+        us_rows = rk.get("liver_us_107_e2e", [])
+        if isinstance(us_rows, list) and us_rows:
+            n_us = len(us_rows)
+            n_clean = sum(1 for row in us_rows if row.get("status") == "CLEAN")
+            ci_clean = format_ci_pct(n_clean, n_us)
+            limitations.append(
+                f"LiverUS-107 multi-frame US E2E ({rk_path.name}): {ci_clean} CLEAN."
+            )
+    else:
+        limitations.append(
+            "LiverUS-107 observed 3/3 QUARANTINE under hybrid_onnx v4 "
+            "(Clopper-Pearson 95% CI [29.24%, 100.00%], RESIDUAL_TEXT_SECOND_PASS)."
+        )
+
+    if report_sha_bound:
+        limitations.append(
+            "Benchmark report embeds matching onnx_model_sha256 digest; legacy "
+            "[:13] tuning-split overlap before BUG-004 is disclosed in docs/BENCHMARK_RESULTS.md."
+        )
+    else:
+        limitations.append(
+            "Legacy v4 report predates BUG-004 tuning split fix and lacks embedded "
+            "onnx_model_sha256 digest; see docs/BENCHMARK_RESULTS.md."
+        )
+    limitations.append(
+        "Metrics reflect synthetic Vietnamese overlays and reported Clopper-Pearson 95% CIs."
     )
 
     card = ModelCard(
@@ -141,25 +206,13 @@ def build_v1_model_card(
             "train_sizes_disjoint_from_eval": True,
             "max_tuning_cxrs": 13,
             "report_source": r_path.name,
+            "risk_report_source": Path(risk_report_path).name if risk_report_path else None,
             "report_model_sha256_bound": report_sha_bound,
             "historical_v4_overlap_disclosed": True,
             "seed": int(report.get("seed", 42)),
         },
         observed_metrics=[metric],
-        limitations=[
-            "Research and operational-support tooling; not a diagnostic device.",
-            "Requires legal review under Nghị định 13/2023/NĐ-CP before clinical use.",
-            "2D scope only (CR/DX routing); US/MG/XA/RF/SC/OT route to RapidOCR v3.",
-            (
-                "LiverUS-107 domain shift triggered 3/3 QUARANTINE under hybrid_onnx v4 "
-                "(Clopper-Pearson 95% CI [29.24%, 100.00%])."
-            ),
-            (
-                "Legacy v4 report predates BUG-004 tuning split fix and lacks embedded "
-                "onnx_model_sha256 digest; see docs/BENCHMARK_RESULTS.md."
-            ),
-            "Metrics reflect synthetic Vietnamese overlays and reported Clopper-Pearson 95% CIs.",
-        ],
+        limitations=limitations,
     )
 
     if output_path is not None:

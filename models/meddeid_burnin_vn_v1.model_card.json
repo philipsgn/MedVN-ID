@@ -14,6 +14,7 @@
     "train_sizes_disjoint_from_eval": true,
     "max_tuning_cxrs": 13,
     "report_source": "latest_report_v4.json",
+    "risk_report_source": null,
     "report_model_sha256_bound": false,
     "historical_v4_overlap_disclosed": true,
     "seed": 42
@@ -33,6 +34,14 @@
       "emitted_only_ci95": [
         0.0,
         0.009000620919689752
+      ],
+      "system_level_cluster_ci95": [
+        0.0,
+        0.0
+      ],
+      "emitted_only_cluster_ci95": [
+        0.0,
+        0.0
       ]
     }
   ],
@@ -40,7 +49,7 @@
     "Research and operational-support tooling; not a diagnostic device.",
     "Requires legal review under Nghị định 13/2023/NĐ-CP before clinical use.",
     "2D scope only (CR/DX routing); US/MG/XA/RF/SC/OT route to RapidOCR v3.",
-    "LiverUS-107 domain shift triggered 3/3 QUARANTINE under hybrid_onnx v4 (Clopper-Pearson 95% CI [29.24%, 100.00%]).",
+    "LiverUS-107 observed 3/3 QUARANTINE under hybrid_onnx v4 (Clopper-Pearson 95% CI [29.24%, 100.00%], RESIDUAL_TEXT_SECOND_PASS).",
     "Legacy v4 report predates BUG-004 tuning split fix and lacks embedded onnx_model_sha256 digest; see docs/BENCHMARK_RESULTS.md.",
     "Metrics reflect synthetic Vietnamese overlays and reported Clopper-Pearson 95% CIs."
   ]

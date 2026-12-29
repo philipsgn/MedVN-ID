@@ -43,6 +43,7 @@ web/dist/
 
 # Trained model weights (keep out of git)
 models/*.onnx
+models/*.pt
 runs/
 
 # OS & IDE

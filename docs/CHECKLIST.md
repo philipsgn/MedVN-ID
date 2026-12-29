@@ -26,7 +26,7 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 - [x] `docs/ARCHITECTURE_AND_PIPELINE.md` — 6-stage DICOM pipeline, infra, UI, AI workflow pipeline
 - [x] `docs/DICOM_PROFILE_AND_CRYPTO.md` — Whitelist tags, element-class matrix, HMAC/date-shift/UID, keys
 - [x] `docs/BENCHMARK_PROTOCOL.md` — Datasets, baselines, ablations, metrics, 95% CI, failure gallery
-- [x] `docs/BENCHMARK_RESULTS.md` — Observed v1 → v2 → v3 benchmark + risk verification (200 TCIA DICOMs, Montgomery + NIH 2,000 VN spans, `LiverUS-107` E2E multi-frame)
+- [x] `docs/BENCHMARK_RESULTS.md` — Observed v1–v5 benchmark + risk verification (200 TCIA DICOMs, Montgomery + NIH 2,000 VN spans, `LiverUS-107` E2E multi-frame)
 - [x] `docs/DATASET_CHECKLIST.md` — Dataset, font, mask, and baseline tool download checklist
 - [x] `docs/DATA_AND_COMPLIANCE.md` — Data statement, licensing, Nghị định 13/2023/NĐ-CP wording, limitations
 - [x] `docs/DECISIONS.md` — Architecture Decision Records (`ADR-001` to `ADR-009`)
@@ -46,7 +46,7 @@ Track every critical file, governance artifact, deliverable, and release gate. U
 - [x] `listener/` — `pynetdicom` C-STORE receiver, fail-closed Stages 1–6 audit-before-emit, hashed filenames (`listener/cstore_server.py`)
 - [x] `api/` — FastAPI backend (CORS, in-memory 15-min TTL, PNG previews, `/demo/synthetic`, quarantine review, benchmark + risk JSON)
 - [x] `web/` — Nordic Winter Editorial SPA (`Vite + React + TS + Tailwind v4`, `fragma-ui` motion, snowfall toggle; 2 main tabs on `/`, hidden `/engineering` console per `ADR-007`)
-- [x] `ml/` — Kaggle GPU T4 YOLOv8n burn-in trainer (`v2` trained & `v4` benchmarked, `v3` script w/ rotated `M`, circled `(L)/(R)` & hard negatives in `ml/kaggle_train_v3_t4.py`), `ml/model_card.py` + `models/meddeid_burnin_vn_v1.model_card.json` (real SHA-256 + `v4` CIs)
+- [x] `ml/` — Kaggle GPU T4 YOLOv8n burn-in trainer (`v2`/`v4` & `v3`/`v5` hard-neg benchmarked, `ml/kaggle_train_v3_t4.py`), `ml/model_card.py` + `models/meddeid_burnin_vn_v3.model_card.json` (SHA-256 bound to `v5` report)
 - [x] `worker/` — Celery + Redis async queue tasks (`worker/tasks.py`, JSON-only, fail-closed)
 - [x] `benchmarks/` — Clopper-Pearson 95% CI metrics, disjoint Vietnamese synthetic burn-in (non-overlapping slots), real `dicom-anonymizer`/`deid` runners, IDC ultrasound fetcher, full 200-DICOM + 1,000-span runner (`docs/BENCHMARK_RESULTS.md`)
 - [x] `tests/` — Core unit & integration tests (86 synthetic + public DICOM tests: foundation, crypto, whitelist, pixel/OCR/ONNX, validation, quarantine, baselines, FastAPI/batch/jobs, C-STORE, worker, PG audit/quarantine, isolated storage, dataset v3/model card, smoke verifier, TCIA 2D E2E)
