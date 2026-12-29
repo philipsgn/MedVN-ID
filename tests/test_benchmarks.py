@@ -282,7 +282,7 @@ def test_synthetic_burnin_rendered_sizes_and_origins_disjoint_across_seeds(
         size = getattr(font, "size", None)
         if isinstance(size, int):
             seen_sizes.add(size)
-        return orig_text(self, *args, **kwargs)  # type: ignore[arg-type]
+        return orig_text(self, *args, **kwargs)  # type: ignore[arg-type,type-var]
 
     monkeypatch.setattr(ImageDraw.ImageDraw, "text", _spy_text)
     base = np.zeros((800, 800), dtype=np.uint8)

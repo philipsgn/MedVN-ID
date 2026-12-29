@@ -222,7 +222,7 @@ class InMemoryCaseStore:
 
     def __init__(
         self,
-        ttl_seconds: int = DEFAULT_TTL_SECONDS,
+        ttl_seconds: float = DEFAULT_TTL_SECONDS,
         clock: Callable[[], float] = time.monotonic,
         max_entries: int = DEFAULT_MAX_STORE_ENTRIES,
         max_total_bytes: int = DEFAULT_MAX_STORE_MB * 1024 * 1024,
@@ -784,7 +784,7 @@ def _cors_origins() -> list[str]:
 
 def create_app(
     profile_path: Path | str = DEFAULT_PROFILE_PATH,
-    ttl_seconds: int = DEFAULT_TTL_SECONDS,
+    ttl_seconds: float = DEFAULT_TTL_SECONDS,
     clock: Callable[[], float] = time.monotonic,
     benchmark_json_path: Path | str = DEFAULT_BENCHMARK_JSON,
     risk_json_path: Path | str = DEFAULT_RISK_JSON,

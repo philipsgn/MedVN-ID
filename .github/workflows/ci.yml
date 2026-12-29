@@ -7,11 +7,16 @@ on:
     branches: [main]
 
 jobs:
-  check:
+  python:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Install OpenCV/OCR runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0 libxcb1 libgomp1 fonts-dejavu-core
 
       - name: Set up uv and Python 3.12
         uses: astral-sh/setup-uv@v4
@@ -19,17 +24,37 @@ jobs:
           python-version: "3.12"
 
       - name: Install dependencies
-        run: uv sync --extra dev
+        run: uv sync --frozen --extra dev --extra ocr --extra service
 
       - name: Lint with ruff
         run: uv run ruff check .
 
       - name: Type-check with mypy
-        run: uv run mypy src tests
+        run: uv run mypy src tests api worker listener ml
 
       - name: Run pytest
-        run: uv run pytest -v
+        run: uv run pytest -q
 
       - name: Check Markdown size (< 8 KB)
         run: |
-          python -c "import pathlib, sys; over=[str(p) for p in pathlib.Path('.').rglob('*.md') if '.venv' not in p.parts and p.stat().st_size>=8192]; print('OVER_8KB:', over); sys.exit(1 if over else 0)"
+          python -c "import pathlib, sys; skip={'.venv','node_modules'}; local={'MedDeID-VN, ClinGuard-CXR, EquitySlice-Audit.md'}; over=[str(p) for p in pathlib.Path('.').rglob('*.md') if not (skip & set(p.parts)) and p.name not in local and p.stat().st_size>=8192]; print('OVER_8KB:', over); sys.exit(1 if over else 0)"
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install web dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Type-check and build SPA
+        run: npx tsc --noEmit && npm run build

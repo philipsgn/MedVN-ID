@@ -294,7 +294,9 @@ def test_execute_deid_job_missing_onnx_quarantines_and_audits(tmp_path: Path) ->
         env={"MEDDEID_K_PROJECT": TEST_KEY_STR},
     )
     assert res["status"] == "QUARANTINE"
-    assert "PIXEL_DECODE_OR_OCR_ERROR" in res["reasons"]
+    reasons = res["reasons"]
+    assert isinstance(reasons, list)
+    assert "PIXEL_DECODE_OR_OCR_ERROR" in reasons
     assert audit_path.exists()
     assert list(q_dir.glob("*.json"))
     assert not out_dir.exists() or list(out_dir.glob("*.dcm")) == []
@@ -339,8 +341,8 @@ def test_execute_deid_job_auto_routes_us_to_rapidocr(
 
     seen_modalities: list[str | None] = []
 
-    def _spy_builder(*args: object, **kwargs: object) -> object:
-        seen_modalities.append(kwargs.get("modality"))  # type: ignore[arg-type]
+    def _spy_builder(*args: Any, **kwargs: Any) -> Any:
+        seen_modalities.append(kwargs.get("modality"))
         return real_builder(*args, **kwargs)
 
     monkeypatch.setattr("worker.tasks.build_ocr_engine_from_env", _spy_builder)
@@ -356,4 +358,6 @@ def test_execute_deid_job_auto_routes_us_to_rapidocr(
     )
     assert seen_modalities == ["US"]
     assert res["status"] in {"CLEAN", "QUARANTINE"}
-    assert "PIXEL_DECODE_OR_OCR_ERROR" not in res["reasons"]
+    reasons = res["reasons"]
+    assert isinstance(reasons, list)
+    assert "PIXEL_DECODE_OR_OCR_ERROR" not in reasons
